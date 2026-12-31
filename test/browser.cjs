@@ -27,7 +27,7 @@ function origin() {
 function record(store, name='0a') {
   return Buffer.from(store.records.get('wildband.trail'+name),'hex');
 }
-async function tab(store, seed=1, support=true) {
+async function tab(store, seed=1, support=true, setup) {
   let time=0, held=null;
   const control={};
   const locks={async request(name,options,run) {
@@ -57,6 +57,7 @@ async function tab(store, seed=1, support=true) {
       }
     }
   });
+  if(setup)setup(c);
   for(const script of scripts)script.runInContext(c);
   for(let i=0;i<500 && !vm.runInContext('ready',c);++i)
     await new Promise(resolve=>setTimeout(resolve,10));
@@ -599,7 +600,8 @@ async function upgrade() {
   }
 }
 
-(async()=>{
+module.exports={tab,origin,record,versioned};
+if(require.main===module)(async()=>{
   await pointerTransitions();
   await refreshTitle();
   await confirmationControls();

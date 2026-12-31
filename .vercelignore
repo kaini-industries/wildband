@@ -1,0 +1,14 @@
+.pio/
+.build/
+.cache/
+.venv/
+.idea/
+.vscode/
+public/
+output/
+__pycache__/
+*.pyc
+*.bin
+*.zip
+.env*
+.DS_Store

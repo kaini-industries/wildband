@@ -8,6 +8,7 @@
 #include "nvs_guard.h"
 #include <nvs.h>
 #elif defined(__EMSCRIPTEN__)
+#include "game.h"
 #include <emscripten.h>
 
 // The browser edition is one offline file. Storage can be disabled even if
@@ -390,4 +391,50 @@ WriteSave writeSave(uint8_t slot, const Journey& j, SaveRevision& revision, Writ
     }
     return WriteSave::Saved;
 }
+
+#if defined(__EMSCRIPTEN__)
+// A portable file contains one journey, never a copy of the destination's
+// revision history. Assign generations only through the normal locked writer.
+bool Game::exportJourney(SaveRevision& file) const {
+    if (page_ != Page::Home && page_ != Page::World) return false;
+    Journey snapshot = trip_;
+    if (page_ == Page::Home && !dirty_) {
+        // If a different tab has advanced, export the latest checkpoint.
+        // A read failure or lost record leaves the in-memory fallback intact.
+        auto revision = revision_;
+        if (refreshSave(slot_, snapshot, revision) == ReadSave::Newer) return false;
+    }
+    if (!validJourney(snapshot)) return false;
+    file = SaveRevision{};
+    auto& data = file.bytes;
+    data[0] = 'W'; data[1] = 'B'; data[2] = Version; data[3] = slot_;
+    encodeJourney(snapshot, data);
+    put32(data + 28, checksum(data));
+    return true;
+}
+
+WriteSave Game::importJourney(const SaveRevision& file, bool commit) {
+    Record incoming;
+    const auto& data = file.bytes;
+    std::memcpy(incoming.bytes, data, sizeof(data));
+    if (data[3] > 1 || !validHeader(data, data[3]) || data[2] != Version || !decode(incoming))
+        return WriteSave::Damaged;
+    if (page_ != Page::Home || dirty_) return WriteSave::Conflict;
+    if (!saveSupported() || saved_ == ReadSave::Unavailable) return WriteSave::Offline;
+    if (saved_ == ReadSave::Newer) return WriteSave::Newer;
+    if (saved_ != ReadSave::Empty && saved_ != ReadSave::Loaded) return WriteSave::BackupOnly;
+    if (!commit) return WriteSave::Saved;
+
+    auto revision = revision_;
+    const auto result = writeSave(slot_, incoming.journey, revision);
+    if (result != WriteSave::Saved && result != WriteSave::Partial) return result;
+    trip_ = incoming.journey;
+    revision_ = revision;
+    saved_ = result == WriteSave::Partial ? ReadSave::Recovered : ReadSave::Loaded;
+    write_ = result;
+    tracking_ = cursor_ = 0;
+    exitUnsaved_ = false;
+    return result;
+}
+#endif
 } // namespace wb

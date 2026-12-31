@@ -5,6 +5,10 @@
 /compile_commands.json
 *.dSYM/
 
+# Vercel project settings and generated static site
+/.vercel/
+/public/
+
 # Python tooling and local configuration
 /.venv/
 __pycache__/

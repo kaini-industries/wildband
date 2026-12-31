@@ -3,69 +3,223 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Catch six creatures, recover eight lost signals and battle your way through The Dawn Chorus. Play Wildband solo or with a friend on one screen.">
 <title>Wildband • The Dawn Chorus</title>
 <!--NOTICE-->
 <style>
-:root{color-scheme:dark;--paper:#fff1ce;--apricot:#fdb75d;--ground:#152d31;--navy:#10262c;--mint:#9be7d4}
+:root{color-scheme:dark;--paper:#fff1ce;--apricot:#fdb75d;--ground:#111b31;--navy:#132539;--mint:#9be7d4;--mono:ui-monospace,"SFMono-Regular","Liberation Mono",monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--ground);font-family:"Avenir Next",Avenir,"Trebuchet MS",sans-serif;color:var(--paper)}
+body{margin:0;background:var(--ground);font-family:system-ui,sans-serif;color:var(--paper)}
+html:fullscreen{overflow-y:auto}
+#landscape{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 main{display:flex;flex-direction:column;justify-content:center;min-height:100svh;margin:auto;padding:22px;max-width:824px;gap:20px}
 main.dual{max-width:1510px}
-header,.strip,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
-header,footer{flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:13px}
-h1{margin:0;font-size:clamp(24px,4.3vw,40px);line-height:1;font-weight:900;letter-spacing:-1.5px}
-.brand svg{height:41px;width:40px;color:var(--apricot)}
-button{cursor:pointer;font:inherit;touch-action:manipulation}
-button:focus-visible,canvas:focus-visible{outline:3px solid #58d5f3;outline-offset:4px}
-#toggle{background:transparent;border:1px solid #87b9ab;border-radius:6px;color:var(--mint);font-size:15px;font-weight:600;padding:10px 14px}
-#toggle:hover{background:#203e42}
+header,.strip,.links{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.links{flex-wrap:wrap}
+h1{margin:0;line-height:1}
+h1 svg{display:block;width:clamp(130px,24vw,210px);height:auto;filter:drop-shadow(0 3px #0a1021)}
+.toolbar,#webActions{display:flex;align-items:center;gap:8px}
+button{cursor:pointer;font:inherit;color:inherit}
+button,a{touch-action:manipulation}
+:focus-visible{outline:3px solid #62f5ff;outline-offset:3px}
+.unit :focus-visible{outline-color:#9a331b}
+.toolbar button,#webActions button,.links a{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid #63748c;
+ border-radius:8px;background:#172641;color:var(--paper);min-height:42px;line-height:1.15;
+ padding:8px 13px;font-size:14px;font-weight:650;text-decoration:none
+}
+.toolbar button[aria-pressed=true]{background:#274658;color:var(--mint);border-color:var(--mint)}
+#fullscreen{padding:8px;min-width:42px}
+#fullscreen svg{width:19px;height:19px}
+#fullscreen[aria-pressed=false] .shrink,#fullscreen[aria-pressed=true] .expand{display:none}
+@media(hover:hover){
+ .toolbar button:enabled:hover,#webActions button:enabled:hover,.links a:hover{border-color:var(--mint);background:#243955}
+ .row button:enabled:hover{filter:brightness(1.14)}
+}
 #units{display:grid;gap:24px;grid-template-columns:1fr}
 .dual #units{grid-template-columns:repeat(2,minmax(0,1fr))}
-.unit{min-width:0;color:var(--navy);padding:clamp(11px,2vw,22px);border-radius:16px 16px 26px 16px;background:#efdfb7;border-top:3px solid #fff1d0;box-shadow:0 6px #b49772,0 11px #0f2226}
-.unit+ .unit{background:#a6d6c6;border-top-color:#baf5dd;box-shadow:0 6px #659991,0 11px #0f2226}
-.strip{margin:0 3px 11px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1.3px}
+.unit{min-width:0;color:var(--navy);padding:15px 20px 21px;border-radius:16px 16px 26px 16px;background:#efdfb7;border-top:3px solid #fff1d0;box-shadow:0 6px #b49772,0 11px #0e1529}
+.unit+ .unit{background:#a6d6c6;border-top-color:#baf5dd;box-shadow:0 6px #659991,0 11px #0e1529}
+.strip{margin:0 3px 11px;font:800 12px/1 var(--mono);text-transform:uppercase;letter-spacing:1.3px}
 .strip span{display:flex;align-items:center;gap:8px}
 .strip span:before{content:"";display:block;width:9px;height:9px;background:#747d6c;box-shadow:0 0 0 2px #243d3f;border-radius:100%}
 .active .strip span:before{background:#fe722f}
+.dual .active .strip span:after{content:"Active";letter-spacing:.2px;font-size:11px}
 .vents{background:repeating-linear-gradient(90deg,#173138 0 3px, transparent 3px 7px);width:60px;height:12px;transform:skew(-15deg)}
 canvas{display:block;box-sizing:content-box;width:calc(100% - 16px);height:auto;aspect-ratio:240/135;image-rendering:pixelated;background:#10172d;border:8px solid #15232d;border-radius:7px}
-.row{margin:16px 0 5px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
-.row button{background:#29424a;color:#fff4d5;font-weight:700;border:0;border-radius:6px;padding:5px 2px;height:43px;box-shadow:0 4px #0d222a;line-height:1.1;font-size:16px}
-.row+.row{margin-top:12px;grid-template-columns:1fr 1fr 1fr 2fr}
-.row.arrows{grid-template-columns:repeat(5,1fr)}
-.row.arrows button{font-size:22px;touch-action:none;user-select:none}
-.row.arrows button:last-child{font-size:16px;background:#306961}
-.row button.ok{color:#272631;background:#ff965c;box-shadow:0 4px #a84d2f}
+.row{margin:16px 0 5px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+.row button{background:#2d4255;color:#fff5db;font:700 16px/1 var(--mono);letter-spacing:-.5px;border:0;border-top:2px solid #4d6271;border-radius:8px;min-width:0;padding:0 1px;height:44px;box-shadow:0 4px #142438;user-select:none;-webkit-user-select:none}
+.row+.row{margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.85fr)}
+.row.arrows{grid-template-columns:repeat(5,minmax(0,1fr))}
+.row.arrows button{font-family:system-ui,sans-serif;font-size:23px;touch-action:none;user-select:none}
+.row.arrows button:last-child{font:700 16px/1 var(--mono);background:#286660;border-color:#458d80}
+.row button.ok{color:#272631;background:#ff9253;border-color:#ffbd8c;box-shadow:0 4px #a84d2f}
 .row button:disabled{opacity:.55;cursor:default}
-.row button:enabled:hover{filter:brightness(1.15)}
-.row button:active,.row button.hit{transform:translateY(3px);box-shadow:0 1px #132833}
-footer{color:#bdd3ca;font-size:14px;line-height:1.55;gap:5px;padding:4px 1px 0}
-footer strong{color:var(--paper)}
-footer span{font-size:12px;letter-spacing:.9px;text-transform:uppercase}
-#tip{max-width:80ch;margin:0}
+.row button:enabled:active,.row button.hit{transform:translateY(3px);box-shadow:0 1px #132833}
+footer{font-size:14px;line-height:1.45;display:grid;gap:10px;margin-top:6px}
+#tip{margin:0;min-height:3em;color:#c9d7ec;text-shadow:0 1px 3px var(--ground)}
+#tip strong{color:var(--paper)}
+#webActions{flex-wrap:wrap}
+#webActions:empty{display:none}
+#webActions button,.links a{font-size:13px;min-height:38px}
+.links a{color:var(--mint)}
+.links a svg{width:16px;height:16px}
+.version{font:600 12px/1.4 var(--mono);color:#aabed7;white-space:nowrap}
 [hidden]{display:none!important}
-@media(min-width:750px) and (max-height:810px){
- main{padding-block:12px;gap:14px}
- main:not(.dual){max-width:clamp(584px,calc(177.78svh - 465px),824px)}
- footer span{display:none}
+@media(max-height:840px) and (min-width:740px){
+ main{padding-block:12px;gap:15px;max-width:clamp(540px,calc(177.78svh - 558px),824px)}
+ main.dual{max-width:clamp(920px,calc(355.56svh - 1132px),1616px)}
+ .unit{padding:11px 16px 16px}
+ .strip{margin-bottom:8px}
+ .row{margin-top:12px}
+ .row button{height:40px}
+ footer{gap:6px}
 }
-@media(max-width:880px){.dual #units{grid-template-columns:1fr}.dual .unit{max-width:610px;width:100%;margin:auto}}
-@media(max-width:520px){main{justify-content:flex-start;padding:24px 10px;gap:16px}.brand{gap:5px}.brand svg{width:26px}#toggle{padding:10px;font-size:13px}.row{gap:5px;margin-top:12px}.row button{font-size:14px;height:44px}.strip{font-size:10px}.unit{padding:9px}.vents{width:36px}canvas{border-width:4px;width:calc(100% - 8px)}footer span{display:none}}
+@media(max-width:900px){
+ .dual #units{grid-template-columns:1fr}
+ .dual .unit{max-width:610px;width:100%;margin:auto}
+}
+@media(orientation:portrait){
+ footer{background:#111b31ed;padding:12px;border-radius:12px}
+}
+@media(max-width:739px){
+ main{padding:18px 12px;justify-content:flex-start;gap:18px}
+ header,.toolbar{gap:6px}
+ h1 svg{width:clamp(116px,38vw,200px)}
+ .toolbar button{font-size:13px;padding:8px}
+ .unit{padding:11px 10px 16px;border-radius:12px 12px 22px 12px}
+ .strip{font-size:11px;margin-bottom:8px}
+ .row{gap:5px;margin-top:12px}
+ .row button,.row.arrows button:last-child{font-size:14px}
+ .row+.row{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr)}
+ .vents{width:40px}
+ canvas{border-width:4px;width:calc(100% - 8px)}
+ #tip{min-height:4.5em}
+ .links{justify-content:flex-start;gap:10px}
+ .version{margin-left:auto}
+}
+@media(max-width:370px){
+ main{padding-inline:7px;gap:14px}
+ h1 svg{width:clamp(95px,34vw,120px)}
+ .toolbar button{font-size:12px}
+ .row button{font-size:12px;letter-spacing:-.7px}
+}
+main.expanded{max-width:min(100%,calc(177.78dvh - 424px));padding:12px;gap:14px;justify-content:center}
+main.expanded.dual{max-width:min(100%,calc(355.56dvh - 848px))}
+.expanded footer{display:none}
+@media(max-height:540px) and (min-width:550px){
+ main,main.dual,main.expanded,main.expanded.dual{max-width:calc(177.78svh + 36px);gap:9px;padding:7px 12px;justify-content:flex-start}
+ h1 svg{width:138px}
+ .toolbar button{min-height:36px;font-size:13px;padding:6px 10px}
+ .unit,.dual .unit{
+   width:100%;max-width:none;padding:10px 10px 13px;display:grid;gap:8px 12px;
+   grid-template-columns:minmax(0,1fr) 188px;grid-template-rows:auto 1fr 1fr;
+   border-radius:12px 12px 24px 12px
+ }
+ .strip{grid-column:1/-1;margin:0 2px}
+ canvas{grid-row:2/4;align-self:center;border-width:4px;width:calc(100% - 8px)}
+ .row,.row.arrows,.row+.row{
+   margin:0;gap:7px;grid-column:2;grid-template-columns:repeat(3,minmax(0,1fr));
+   grid-template-rows:repeat(2,minmax(0,1fr))
+ }
+ .row+.row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .row.arrows button:last-child{grid-column:span 2}
+ .row button{height:100%;min-height:34px;font-size:14px}
+ .dual #units{grid-template-columns:1fr}
+}
+@media(min-width:740px) and (min-height:360px) and (max-height:540px){
+ main.dual,main.expanded.dual{max-width:calc(355.56svh - 692px)}
+ .dual #units{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .dual .unit{display:block}
+ .dual .strip{margin-bottom:6px}
+ .dual .row,.dual .row+.row{margin-top:9px;grid-template-rows:auto;gap:5px}
+ .dual .row{grid-template-columns:repeat(6,minmax(0,1fr))}
+ .dual .row+.row{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .dual .row.arrows{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .dual .row.arrows button:last-child{grid-column:auto}
+ .dual .row button{height:38px;font-size:13px}
+}
+@media(max-width:549px) and (max-height:560px){
+ main.expanded,main.expanded.dual{max-width:100%;padding:6px;gap:8px;justify-content:flex-start}
+}
 </style>
 </head>
 <body>
+<svg id="landscape" viewBox="0 0 400 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true" shape-rendering="crispEdges">
+ <defs>
+  <linearGradient id="dusk" x2="0" y2="1">
+   <stop stop-color="#101932"/><stop offset=".35" stop-color="#2d3b61"/>
+   <stop offset=".54" stop-color="#895572"/><stop offset=".67" stop-color="#ed966d"/>
+  </linearGradient>
+  <pattern id="stars" width="113" height="95" patternUnits="userSpaceOnUse" fill="#fbebc0">
+   <path d="M16 23h1v1h-1zM70 52h1v1h-1zM95 15h1v1h-1zM41 74h1v1h-1z"/>
+   <path opacity=".5" d="M8 56h1v1H8zM37 19h1v1h-1zM52 43h1v1h-1zM102 76h1v1h-1zM74 3h1v1h-1z"/>
+  </pattern>
+  <path id="tree" d="M0 0h1v3h1v4h2v2H2v2h2v2h2v2H3v2h2v2h2v2h2v2H2v6h-3v-6h-7v-2h2v-2h2v-2h2v-2h-3v-2h2v-2h2V9h-2V7h2V3h1Z"/>
+  <g id="grove">
+   <use href="#tree" x="4" y="7"/><use href="#tree" x="17"/><use href="#tree" x="30" y="10"/>
+   <use href="#tree" x="41" y="6"/><use href="#tree" x="55" y="11"/><use href="#tree" x="70" y="2"/>
+   <path d="M0 27h80v50H0z"/>
+  </g>
+  <path id="spark" d="M0 0h1v2h2v1H1v2H0V3h-2V2h2Z"/>
+ </defs>
+ <path fill="url(#dusk)" d="M0 0h400v240H0z"/>
+ <path fill="url(#stars)" d="M0 0h400v110H0z"/>
+ <g fill="#ffe2a7"><use href="#spark" x="56" y="36"/><use href="#spark" x="320" y="27"/><use href="#spark" x="356" y="68"/></g>
+ <path fill="#ffc396" opacity=".26" d="M0 104h32v2h8v2h12v2H0zM74 96h18v2h43v2H62v-2h12zM313 117h26v-2h7v-2h32v2h22v4h-87z"/>
+ <circle fill="#ffc487" cx="342" cy="147" r="20"/>
+ <path fill="#674b6c" d="M0 143h20v-5h9v-4h7v-5h8v-4h8v4h6v5h7v4h7v5h8v4h11v4h25v-6h122v-11h62v6h11v6h12v6h12v6h10v-4h9v-5h8v-5h8v-5h8v-5h7v-5h8v-4h7v48H0z"/>
+ <path fill="#394062" d="M0 124h8v6h6v5h6v6h7v6h7v6h7v5h12v6h14v4h15v4h179v-4h21v-5h8v-6h8v-6h5v-6h8v7h6v6h6v7h10v6h6v5h9v-4h6v-4h12v-4h10v-4h8v-4h16v84H0z"/>
+ <g fill="#202e4b">
+  <path d="M0 177h400v2H0z"/>
+  <use href="#grove" x="0" y="135"/><use href="#grove" x="77" y="147"/>
+  <use href="#grove" x="244" y="152"/><use href="#grove" x="320" y="149"/>
+ </g>
+ <g fill="#111b31">
+  <use href="#grove" transform="translate(-14 125) scale(2)"/><use href="#grove" transform="translate(276 136) scale(2)"/>
+  <path d="M0 179h400v61H0z"/>
+ </g>
+</svg>
 <main>
 <header>
- <div class="brand">
- <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
- <path d="M12 37l8-24 8 24m-12-9 9 6m-10 0 9-6M14 7q-6 6 0 12m12 0q6-6 0-12M9 2Q-2 13 9 24M31 2q11 11 0 22"/>
- <circle cx="20" cy="13" r="2.5" fill="currentColor"/></svg>
- <h1>Wildband</h1></div>
- <button id="toggle" type="button" aria-pressed="false">+ Second player</button>
+ <h1 aria-label="Wildband">
+  <svg aria-hidden="true" viewBox="0 0 76 12" shape-rendering="crispEdges" fill="#fff1ce">
+   <g fill="#ffaf57">
+    <path d="M5 1h2v2H5zM3 2h1v3H3zM8 2h1v3H8zM1 1h1v5H1zM10 1h1v5h-1zM5 4h2v3h1v2h1v2H7V9H5v2H3V9h1V7h1z"/>
+   </g>
+   <path d="M14 2h2v6h1V5h2v3h1V2h2v7h-1v1h-3V9h-1v1h-2V9h-1zM23 2h4v2h-1v4h1v2h-4V8h1V4h-1zM28 2h2v6h4v2h-6z"/>
+   <path id="letterD" fill-rule="evenodd" d="M35 2h6v1h1v6h-1v1h-6zM37 4v4h3V4z"/>
+   <g fill="#ffc05b">
+    <path fill-rule="evenodd" d="M43 2h6v1h1v3h-1v1h1v2h-1v1h-6zM45 4v1h3V4zM45 7v1h3V7zM51 3h1V2h5v1h1v7h-2V8h-3v2h-2zM53 4v2h3V4z"/>
+    <path d="M59 2h2v1h1v1h1v1h1V2h2v8h-2V8h-1V7h-1V6h-1v4h-2z"/>
+    <use href="#letterD" x="32"/>
+   </g>
+  </svg>
+ </h1>
+ <div class="toolbar">
+  <button id="toggle" type="button" aria-pressed="false" aria-controls="units">+ Second player</button>
+  <button id="fullscreen" type="button" aria-pressed="false" aria-label="Enter fullscreen" title="Enter fullscreen">
+   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path class="expand" d="M2 8V2h6m4 0h6v6m0 4v6h-6m-4 0H2v-6"/>
+    <path class="shrink" d="M2 8h6V2m4 0v6h6m0 4h-6v6m-4 0v-6H2"/>
+   </svg>
+  </button>
+ </div>
 </header>
 <div id="units"></div>
-<footer><p id="tip" aria-live="polite">Starting the game…</p><span>Cardputer ADV &nbsp; / &nbsp; %%VERSION%%</span></footer>
+<footer>
+ <p id="tip" aria-live="polite">Starting the game…</p>
+ <div class="links">
+  <div id="webActions"></div>
+  <a href="https://github.com/kaini-industries/wildband/releases/tag/v%%VERSION%%" target="_blank" rel="noopener">
+   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+    <path d="M10 2v11M5 8l5 5 5-5M2 13v4h16v-4"/>
+   </svg>
+   Cardputer firmware
+  </a>
+  <span class="version">Wildband v%%VERSION%%</span>
+ </div>
+</footer>
 <noscript>Enable JavaScript to play the offline edition.</noscript>
 </main>
 <script>
@@ -77,6 +231,29 @@ const sleepGap=2000;
 const ROSTER=1, QUIT=2, FLEE=3;
 const SYNC=1, LOCKED=2, ANIMATING=3; // wb_waiting in desktop.cpp
 const heldDirections=new Set();
+const fullscreen=document.querySelector('#fullscreen');
+let expanded=false;
+function setExpanded(on){
+  expanded=on;
+  main.classList.toggle('expanded',on);
+  fullscreen.title=on?'Exit fullscreen':'Enter fullscreen';
+  fullscreen.setAttribute('aria-label',fullscreen.title);
+  fullscreen.setAttribute('aria-pressed',String(on));
+}
+// Keep a compact layout available on phones without a native Fullscreen API.
+fullscreen.onclick=async e=>{
+  if(e.detail)fullscreen.blur();
+  if(document.fullscreenElement){
+    try{await document.exitFullscreen()}catch{setExpanded(!!document.fullscreenElement)}
+  }else if(expanded)setExpanded(false);
+  else{
+    if(document.fullscreenEnabled){
+      try{await document.documentElement.requestFullscreen();return}catch{}
+    }
+    setExpanded(true);
+  }
+};
+document.addEventListener('fullscreenchange',()=>setExpanded(!!document.fullscreenElement));
 // A button can change meaning between pointer down and click. In particular
 // a disabled button can be enabled by the time a mouse or finger is lifted.
 function bindAction(port,element,action){
@@ -100,7 +277,7 @@ const ports=[0,1].map(i=>{
   const unit=document.createElement('section');
   unit.className='unit';unit.setAttribute('aria-label','Player '+(i+1));
   unit.innerHTML='<div class="strip"><span>Player 0'+(i+1)+'</span><i class="vents"></i></div>'+
-    '<canvas width="240" height="135" aria-label="Player '+(i+1)+' display"></canvas><div class="row"></div><div class="row"></div>';
+    '<canvas width="240" height="135" tabindex="0" aria-label="Player '+(i+1)+' display"></canvas><div class="row"></div><div class="row"></div>';
   units.append(unit);
   const canvas=unit.querySelector('canvas'), rows=unit.querySelectorAll('.row');
   const ctx=canvas.getContext('2d',{alpha:false}), image=ctx.createImageData(240,135);
@@ -128,7 +305,7 @@ const ports=[0,1].map(i=>{
     rows[(key>=49&&key<=54)||key===109?0:1].append(b);
     port.buttons[key]=b;
   }
-  unit.onpointerdown=()=>focusBoard(i);
+  unit.onfocusin=unit.onpointerdown=()=>focusBoard(i);
   bindAction(port,canvas,e=>{
     if(!ready || port.overlay || port.waiting>=LOCKED || (port.waiting===SYNC && port.page!==5))return;
     const x=(e.offsetX/canvas.clientWidth)*240,y=(e.offsetY/canvas.clientHeight)*135;
@@ -174,6 +351,7 @@ function hint(){
     0:'<strong>The Dawn Chorus.</strong> Press 1 then Enter for the story. Follow the gold arrow to bring the silent tower back to life.',
     8:'<strong>Press 4 then Enter for Bramble.</strong> Pick any starter with 1–6 and confirm with Enter. All six can finish the story.',
     9:'<strong>Walk with WASD or the arrows.</strong> Enter interacts. M opens the map, I shows your team and K opens the menu.',
+    10:'<strong>Choose your lead.</strong> Highlight a creature you caught and press Enter. It will fight wild creatures and start your next trainer duel.',
     12:'<strong>Weaken the wild creature.</strong> Catch a new species at one-third HP or less for a sure catch. K lets you run.',
     13:'<strong>Press T or tap Team to see your collection.</strong> Enter returns to the trail.',
     15:'<strong>Choose a destination and press Enter.</strong> Track the story or a signal box, fly home or revisit your last win. I opens the journal.',
@@ -262,6 +440,12 @@ const physicalKey=e=>e.code||e.key.toLowerCase();
 document.addEventListener('keyup',e=>heldDirections.delete(physicalKey(e)));
 document.addEventListener('keydown',e=>{
   if(e.metaKey||e.altKey||e.ctrlKey||paused||document.hidden)return;
+  if(e.target.matches('input,select,textarea,[contenteditable],dialog,dialog *'))return;
+  if(expanded && e.key==='Escape'){
+    if(!document.fullscreenElement)setExpanded(false);
+    return;
+  }
+  if(e.key==='Enter' && e.target.matches('a[href]'))return;
   const walk=ports[active].page===9 && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|[wasd])$/i.test(e.key);
   if(e.repeat){
     if(walk||e.key==='Enter'||e.key===' ')e.preventDefault();

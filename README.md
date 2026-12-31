@@ -1,12 +1,14 @@
 # Wildband 0.3.3
 
-Wildband is a creature-catching RPG for the **M5Stack Cardputer ADV** and **offline browsers**. Explore the meadow, collect six creatures and train a team for turn-based duels. Challenge computer opponents or battle a friend on a second Cardputer over ESP-NOW.
+Wildband is a creature-catching RPG for the **M5Stack Cardputer ADV** and **web browsers**. Explore the meadow, collect six creatures and train a team for turn-based duels. Challenge computer opponents or battle a friend on a second Cardputer over ESP-NOW.
 
 The relay tower has gone quiet. Catch a partner, win back eight lost signals and challenge Dawn to put **The Dawn Chorus** back on the air.
 
-[Browser game](dist/Play-Wildband.html) · [M5Launcher firmware](dist/Wildband-0.3.3-M5Launcher.bin) · [Installation](#installation) · [Controls](#controls) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
+[![Play now](web/play-now.svg)](https://github.com/kaini-industries/wildband/raw/refs/heads/main/dist/Play-Wildband.html)
 
-On GitHub, follow a game or firmware link and select **Download raw file**. Open the downloaded HTML in a browser to play immediately, or copy the M5Launcher file to a microSD card and follow the [installation steps](#installation).
+Open the downloaded **Play-Wildband.html** to start. The entire game fits in this one file. For the handheld, copy the [M5Launcher firmware](dist/Wildband-0.3.3-M5Launcher.bin) to microSD and follow the [installation steps](#installation).
+
+[Controls](#controls) · [Move a browser save](#move-a-browser-save) · [Deploy to Vercel](#deploy-to-vercel) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
 
 ![Ember Meadow, a guaranteed catch, the campaign map, a trainer challenge, a signal box and a duel](dist/preview.png)
 
@@ -60,7 +62,11 @@ Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaig
 
 ## Installation
 
-**On a computer or phone**, open [Play-Wildband.html](dist/Play-Wildband.html) in a browser with JavaScript and WebAssembly enabled. Everything is in the file. Choose **+ Second player** to put two simulated Cardputers on the same page. Click a keypad to give it keyboard control. The orange lamp marks the active player. The browser runs the same C++ game and uses in-memory queues for the link. Hiding the tab pauses both simulated consoles together. The browser cannot pair with a physical Cardputer.
+**On a computer or phone**, open the hosted game or download [Play-Wildband.html](dist/Play-Wildband.html) and open it in a browser with JavaScript and WebAssembly enabled. On GitHub file pages, use **Download raw file**. Tap the fullscreen icon to enlarge the console. Turn a phone sideways to put the keypad beside the screen.
+
+**Offline play** works immediately with the downloaded HTML. For the hosted edition, open the site online once to let the browser cache the game. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
+
+**Local multiplayer** runs two simulated Cardputers on the same page. Choose **+ Second player** and tap a keypad to give it keyboard control. The orange lamp marks the active player. Hiding the tab pauses both consoles together. Browser players can duel on one device. Wireless ESP-NOW battles require two physical Cardputers.
 
 **On a Cardputer ADV with M5Launcher**, copy [Wildband-0.3.3-M5Launcher.bin](dist/Wildband-0.3.3-M5Launcher.bin) to microSD. Insert the card, press **Enter** on the Launcher start screen, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Never write this file directly to address `0x10000` on a Launcher device.
 
@@ -90,10 +96,20 @@ In the wild, your active companion earns XP from wins and catches. Each level ad
 - Checkpoints preserve position, facing, steps, collection, lead, levels, XP, encounter counters, story progress, tuned boxes and the tower streaks and opponent rotation. Wildband saves after picking a starter, changing leads, finishing or escaping a wild battle, completing a story or encore duel, tuning a box, flying and every 32 steps. Active fights and unfinished puzzles are temporary. Save manually before switching off to keep your exact location.
 - Each Cardputer has one adventure in the `wildband` NVS namespace. If Arduino reports no free pages or a newer storage layout at startup, Wildband skips automatic formatting and offers unsaved play. A **NO SAVE** warning means changes are in memory only.
 - Two alternating records preserve a previous checkpoint. **1 COPY** means a single checkpoint was readable or only one write could be verified. Opening Continue and hiding the tab leaves that checkpoint alone. If another tab has newer progress in memory, restore there first. Otherwise use **P** to repair the pair. If Save & exit reports **One copy saved**, **K** goes back to retry and **Enter** exits with the verified copy. Lost progress beyond it cannot be recovered. If neither v4 copy is usable, a readable legacy save can surface again. **OLDER** means you are viewing progress from an earlier format. Check your location and press **I** to check your team before using **P** to import or continuing play. If no record is readable and the game reports damage, picking a starter replaces the damaged adventure.
-- In the browser, each player has a separate local save. Reopen the same file in the same browser profile. Storage permissions, private browsing, moving the file or clearing browser data can affect persistence. If local files have restricted storage, serve the `dist` folder from a consistent local address. Saves stay on that browser or device.
+- In the browser, each player has a separate local save. Return to the same site or file in the same browser profile. The live site, preview URLs and downloaded files have separate storage. Saves stay on the device. Use **Export save** before changing domains, browser profiles or devices.
 - Browser saving needs local storage and Web Locks. Use a supported local file, localhost or HTTPS. Without these, you can play in memory. Before closing, press **P** and wait for confirmation. Hiding or closing a tab only gives the browser a chance to save.
 - Continue from an idle title checks for a newer checkpoint. If another tab saved first, the older session cannot replace that progress. Reload to use the saved adventure. Changes made only in the stale tab will be lost. The two player slots on one page are independent.
 - If your records disappear or become damaged during play, **P** or menu **3 Save** asks before recreating them from memory. If only the previous checkpoint survives, restore is available when that checkpoint exactly matches the known backup. The game checks it again before writing. If **Save & exit** fails, **K** returns to the menu to retry. Leaving unsaved keeps the adventure in memory and suspends its autosaves until you select Continue. Closing the game first loses the unsaved changes.
+
+### Move a browser save
+
+1. Select the player with the orange lamp. On the trail or at the title, choose **Export save**. Keep the downloaded `.wildband` file. The trail export includes your current steps, even if the browser cannot save locally.
+2. On the destination device, close other Wildband tabs and open the game. Select the destination player. **Export a backup of that player’s adventure first** if you want to keep it. Save and exit to the title.
+3. Choose **Import save**, select the file and check the player number, step count and trainer progress. Confirm to replace the selected adventure. Choose **Continue** and check your team. The other player’s slot stays intact.
+
+Import needs browser storage and Web Locks. Resolve any save warning first. If only one copy survived, choose **Continue**, press **P** on the trail to repair the pair, then save and exit. The transfer file works between the hosted and downloadable browser editions. It does not transfer a Cardputer save.
+
+The original 0.3.3 release download predates these buttons. To try moving an older local save, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
 
 ## Quick duels
 
@@ -164,6 +180,24 @@ The game uses the Chess project's ESP-NOW transport and adapts its session authe
 - The browser keypad still offers hints and lamp controls after **TUNED!**. Press **Enter** to return to the trail.
 - Before your first catch, the story arrow points to tall grass even if Nell sends you to Pico. To challenge Pico right away, walk one step south from camp and press **Enter**.
 
+## Deploy to Vercel
+
+The site uses the checked-in [browser game](dist/Play-Wildband.html). The [Vercel configuration](vercel.json) runs `node tools/site.cjs` and publishes only `public/`. The build needs no package install, API keys, database or firmware SDK.
+
+1. In [Vercel](https://vercel.com/new), import the existing `kaini-industries/wildband` GitHub repository. Use the repository root and the **Other** framework preset. Keep the build and output settings from `vercel.json`.
+2. Choose **Deploy** and confirm that `main` is the production branch. Vercel can [deploy each push automatically](https://vercel.com/docs/git). Give the app its own stable HTTPS origin at `/`. The offline worker uses the root scope.
+3. Open the production URL. Start an adventure, save on the trail, then reload and choose **Continue**. Test an offline reload and a save transfer. Keep the production domain stable so returning players can find their saves.
+4. Once the public URL is confirmed, point the **Play now** button above at that URL. Keep the HTML link for offline downloads.
+
+To preview the same site locally, run these commands from the repository root and open [localhost on port 8080](http://localhost:8080/).
+
+```sh
+node tools/site.cjs
+python3 -m http.server 8080 --bind 127.0.0.1 --directory public
+```
+
+The site build checks that the browser file matches its sources. After changing the game, browser controls or save transfers, run `python3 tools/preview.py` with Emscripten and Node.js installed. Commit the regenerated `dist/Play-Wildband.html` with the source changes. Changes to the manifest, icons or offline worker in `web/` only need a new site build. The build updates the offline cache key automatically. Leave the generated `public/` folder out of Git.
+
 ## Build and verify
 
 The repository includes the playable browser game and both firmware images. To build from source, clone the project with Git.
@@ -195,6 +229,9 @@ The result is `dist/Wildband-0.3.3.zip`. To run individual checks, use the follo
 python3 tools/test.py
 python3 tools/preview.py
 node test/browser.cjs
+node test/save-transfer.cjs
+node tools/site.cjs
+node test/offline.cjs
 ```
 
 The story tests follow the campaign through the finale and encore, checking loaners, reserve selection, puzzles, travel, retries, practice, rewards, failed writes and reloading. The circuit suite exercises 576 assisted campaigns across all starter and partner combinations. The adventure tests check navigation, catches, training and save migration, including fallback after corruption.

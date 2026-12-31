@@ -4,6 +4,9 @@
 #include <cardgfx_hal.h>
 #include <cstring>
 #include <cstdlib>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 
 namespace CardGFX::HAL {
 void pushRegion(int16_t,int16_t,uint16_t,uint16_t,const uint16_t*) {}
@@ -42,6 +45,9 @@ struct LocalBoard final : wb::Device {
 LocalBoard boards[2];
 CardGFX::Canvas screens[2];
 wb::Game* games[2]{};
+#if defined(__EMSCRIPTEN__)
+wb::SaveRevision transfer;
+#endif
 }
 
 extern "C" {
@@ -56,6 +62,13 @@ void wb_init(uint32_t seed) {
 }
 int wb_save(int i) { return games[i&1]->checkpoint(); }
 int wb_dirty(int i) { return games[i&1]->dirty(); }
+#if defined(__EMSCRIPTEN__)
+EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
+EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return games[i&1]->exportJourney(transfer); }
+EMSCRIPTEN_KEEPALIVE int wb_import(int i, int commit) {
+    return int(games[i&1]->importJourney(transfer, commit != 0));
+}
+#endif
 void wb_skipped(int i) { games[i&1]->saveSkipped(); }
 int wb_gated(int i) { return games[i&1]->inputGated(); }
 int wb_page(int i) { return int(games[i&1]->page()); }

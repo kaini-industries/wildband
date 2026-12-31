@@ -70,13 +70,14 @@ def app_capacity(table):
 
 def source_files():
     files = [ROOT / name for name in (".gitignore", "README.md", "PLAYTEST.md", "LICENSE.chess",
-                                     "partitions_8MB.csv", "platformio.ini")]
+                                     "partitions_8MB.csv", "platformio.ini", ".vercelignore", "vercel.json")]
     sheet = ROOT / "output" / "pdf" / f"{NAME}-Playtest.pdf"
     if sheet.is_file():
         files.append(sheet)
-    for folder in ("lib", "src", "test", "tools"):
+    for folder in ("lib", "src", "test", "tools", "web"):
         files.extend(p for p in (ROOT / folder).rglob("*") if p.is_file()
-                     and p.suffix in {".cpp", ".h", ".md", ".json", ".py", ".html", ".cjs"})
+                     and p.suffix in {".cpp", ".h", ".md", ".json", ".py", ".html", ".cjs",
+                                      ".js", ".png", ".svg", ".webmanifest"})
     return {p.relative_to(ROOT): p.read_bytes() for p in sorted(files)}
 
 
@@ -94,7 +95,8 @@ def build_assets(scratch, sources):
     preview = (scratch / "dist/preview.png").read_bytes()
     if VERSION.encode() not in browser or not preview.startswith(b"\x89PNG\r\n\x1a\n"):
         raise ValueError("missing browser version or invalid preview")
-    subprocess.run(["node", "test/browser.cjs"], cwd=scratch, check=True)
+    for script in ("test/browser.cjs", "test/save-transfer.cjs", "tools/site.cjs", "test/offline.cjs"):
+        subprocess.run(["node", script], cwd=scratch, check=True)
     return {"Play-Wildband.html": browser, "preview.png": preview}
 
 

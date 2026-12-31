@@ -47,6 +47,10 @@ public:
     bool dirty() const { return dirty_; }
     bool checkpoint();
     void saveSkipped();
+#if defined(__EMSCRIPTEN__)
+    bool exportJourney(SaveRevision& file) const;
+    WriteSave importJourney(const SaveRevision& file, bool commit);
+#endif
 
 private:
     void handleKey(uint8_t key, bool held);

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="44" viewBox="0 0 156 44" role="img" aria-label="Play now">
+  <path fill="#111b31" d="M6 0h144v3h4v3h2v32h-3v3h-4v3H7v-3H3v-3H0V6h2V3h4Z"/>
+  <path fill="#d46232" d="M7 3h142v3h4v30h-4v5H7v-5H3V6h4Z"/>
+  <path fill="#ffb45f" d="M7 3h142v3h4v27h-4v3H7v-3H3V6h4Z"/>
+  <path fill="#ffde91" d="M8 3h140v3H8Z"/>
+  <path fill="#111b31" d="M18 11h4v3h5v3h5v5h-5v3h-5v3h-4Z"/>
+  <text x="43" y="26" fill="#111b31" font-family="monospace" font-weight="bold" font-size="18" letter-spacing="1">PLAY NOW</text>
+</svg>
