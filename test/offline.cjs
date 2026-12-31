@@ -291,6 +291,19 @@ function earlyDocument() {
   assert.equal(p.reloads(), 1);
 }
 
+function clippedTip() {
+  // A partial paragraph can exist even though the footer has no controls.
+  for (const textContent of ['', 'Starting the game…', 'Starting the game… If the game']) {
+    const p = page();
+    const tip = {textContent};
+    p.context.document.body = {};
+    p.context.document.querySelector = selector => selector === '#tip' ? tip : null;
+    p.fire('DOMContentLoaded');
+    assert.match(tip.textContent, /reload online/);
+    assert.equal(p.reloads(), 0);
+  }
+}
+
 async function pendingReconnect() {
   const p = page({started:true});
   p.fire('DOMContentLoaded');
@@ -333,6 +346,7 @@ function readiness() {
 
 startup();
 earlyDocument();
+clippedTip();
 readiness();
 Promise.all([worker(), installPrompt(), pendingReconnect()]).then(() =>
   console.log('Offline shell passed: startup, readiness, updates, retry, repairs, fallback and install prompt.'));

@@ -31,13 +31,19 @@
   function checkStartup() {
     clearTimeout(startupTimer);
     placeActions();
-    // A cut in the stylesheet can leave the body empty. Give the player a
-    // way out even when the second download fails or storage is unavailable.
-    if (!status.parentNode && !fallback && document.body && !document.querySelector('#tip')) {
-      fallback = document.createElement('p');
-      fallback.setAttribute('role', 'status');
-      fallback.textContent = 'Wildband didn’t finish loading. Reconnect and reload online.';
-      document.body.prepend(fallback);
+    // The body can be empty or end inside the loading paragraph. Provide
+    // complete instructions even if the worker cannot download a copy.
+    if (!status.parentNode && !window.wildbandStarted && document.body) {
+      const advice = 'Wildband didn’t finish loading. Reconnect and reload online.';
+      const tip = document.querySelector('#tip');
+      if (tip) {
+        tip.textContent = advice;
+      } else if (!fallback) {
+        fallback = document.createElement('p');
+        fallback.setAttribute('role', 'status');
+        fallback.textContent = advice;
+        document.body.prepend(fallback);
+      }
     }
     waitingForGame = false;
     recover();
