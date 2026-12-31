@@ -149,7 +149,7 @@ async function trailDirections() {
     assert.match(text(),/Find the Sun coil.*Enter Duel Pico/);
     assert.equal(enter(),'Duel Pico');
     await a.keys('i2');
-    assert.match(text(),/Look in Ember Meadow.*Sunchime.*Not caught/);
+    assert.match(text(),/Sunchime\. Not caught\. SUN\. Look in Ember Meadow/);
     await a.keys('km5\n');
     // Reach the box using only the announced directions.
     const moves={up:'w',left:'a',down:'s',right:'d'};
@@ -182,7 +182,7 @@ async function trailDirections() {
 }
 
 async function accessibleWild() {
-  const a=await tab(origin());
+  const store=origin(), a=await tab(store);
   a.c.showBoth(true);
   for(const [i,p] of a.ports.entries()){
     a.c.setExpanded(i===1);
@@ -225,7 +225,32 @@ async function accessibleWild() {
     await a.tick(1100);
     assert.equal(a.page(i),REWARD);
     assert.match(text(),/Caught/);
+    await a.keys('t1');
+    assert.match(text(),/Team\. 2 of 6 caught.*Mistfin\. Level 2, lead\. 22 HP\. RAIN\. XP 0 of 11/);
+    assert.equal(enter(),p.buttons[49]['aria-description']);
+    await a.keys('3');
+    assert.match(text(),/Kitecap\. Not caught\. GALE\. Look in Kite Ridge/);
+    assert.doesNotMatch(text(),/Level|HP|XP/);
+    assert.equal(enter(),'Not caught');
     assert.equal(a.ports[1-i].spoken.textContent,other);
+    // Make the same save exercise the last XP threshold and a maxed partner.
+    for(const slot of [i+'a',i+'b']){
+      const data=record(store,slot);
+      data[12]=9;
+      data[18]=31;
+      data[14]=10;
+      store.records.set('wildband.trail'+slot,versioned(data,4));
+    }
+  }
+  const b=await tab(store);
+  b.c.showBoth(true);
+  for(const p of b.ports){
+    p.canvas.focus();
+    await b.keys('\nt1');
+    assert.match(p.spoken.textContent,/Mistfin\. Level 9, lead\. 36 HP\. RAIN\. XP 31 of 32/);
+    await b.keys('3');
+    assert.match(p.spoken.textContent,/Kitecap\. Level 10\. 38 HP\. GALE\. Max level/);
+    assert.doesNotMatch(p.spoken.textContent,/XP|Not caught|Look in|lead/);
   }
 }
 
@@ -331,12 +356,14 @@ async function dawnChorus() {
   }
   // Load a completed journey with distinct current and best encore streaks.
   const finale=origin();
-  for(const slot of ['0a','0b']){
-    const data=record(store,slot);
+  for(const i of [0,1])for(const copy of ['a','b']){
+    const data=record(store,'0'+copy);
+    data[3]=i;
     data[12]=(data[12]&15)|(9<<4);
-    data[14]|=2<<4;
+    data[14]|=(2+i)<<4;
     data[16]|=5<<4;
-    finale.records.set('wildband.trail'+slot,versioned(data,4));
+    data[18]|=(2+i)<<5;
+    finale.records.set('wildband.trail'+i+copy,versioned(data,4));
   }
   const replay=await tab(finale);
   assert.equal(await replay.keys('\nj2'),JOURNAL);
@@ -344,6 +371,40 @@ async function dawnChorus() {
   await replay.keys('6');
   assert.match(replay.ports[0].spoken.textContent,/Dawn Chorus\. 9 of 9\. Complete.*Win streak 2\. Best 5\. Enter replays the ending/);
   assert.equal(await replay.keys('\n'),20);
+  for(const [i,p] of replay.ports.entries()){
+    if(i===1)replay.c.showBoth(true);
+    p.canvas.focus();
+    const text=()=>p.spoken.textContent, enter=()=>p.buttons[10]['aria-description'];
+    const streak='Win streak '+(2+i)+'. Best 5.';
+    await replay.keys('\nm6\n\n');
+    assert.equal(replay.page(i),CHALLENGE);
+    assert.match(text(),/Tower encore.*Leaving the battle ends your streak.*K now to go back safely/);
+    if(!i)assert.match(vm.runInContext('tip.innerHTML',replay.c),/K backs out safely.*ends your streak/);
+    assert.ok(text().includes(streak));
+    await replay.keys('k\n'); // Back out of the preview and return without breaking the streak.
+    assert.ok(text().includes(streak));
+    await replay.keys('\nk');
+    assert.match(text(),/Leave this battle\?.*Leaving ends your streak.*K to stay/);
+    if(!i)assert.match(vm.runInContext('tip.innerHTML',replay.c),/Leaving ends your streak/);
+    assert.ok(text().includes(streak));
+    assert.equal(p.buttons[10].textContent,'Leave');
+    assert.equal(enter(),streak+' Leaving ends your streak.');
+    replay.tap(107,i); // Stay
+    await replay.tick();
+    assert.match(text(),/Turn 1/);
+    assert.doesNotMatch(enter(),/streak/);
+    await replay.keys('k');
+    assert.ok(enter().includes(streak));
+    replay.tap(10,i); // Leave
+    await replay.tick();
+    await replay.keys('j6');
+    assert.match(text(),/Win streak 0\. Best 5/);
+    // An ordinary duel must ignore the previous story match.
+    await replay.keys('kkk4\n2\n\n\n2\nk');
+    assert.equal(text(),'Player '+(i+1)+'. Leave this battle?');
+    if(!i)assert.doesNotMatch(vm.runInContext('tip.innerHTML',replay.c),/streak/);
+    assert.equal(enter(),'');
+  }
 }
 
 async function inputs() {
@@ -584,6 +645,10 @@ async function accessibleDuel() {
     // P2 is still in the waiting phase when P1's confirmation arrives.
     for(const i of [0,1])assert.match(spoken(i),/Both confirmed.*Syncing battle/);
     await wait(30);
+    assert.match(spoken(host),/Strike\. 5 damage\. Adds 1 charge/);
+    assert.match(spoken(guest),/Strike\. 4 damage\. Adds 1 charge/);
+    assert.match(a.ports[host].buttons[52]['aria-description'],/Switch to Puddle/);
+    assert.match(a.ports[guest].buttons[52]['aria-description'],/Switch to Whistle/);
     // Play the reported knockout, then swap roles and relay until the turn limit.
     const moves=host===0?['111113213','114111111']:['4'.repeat(12),'4'.repeat(12)];
     for(let turn=0;turn<moves[0].length;turn++){
@@ -903,6 +968,65 @@ async function tips() {
   assert.match(spoken(),/4, Gale cell/);
 }
 
+async function accessibleChoices(){
+  const a=await tab(origin());
+  a.c.showBoth(true);
+  for(const [i,p] of a.ports.entries()){
+    a.c.setExpanded(i===1);
+    p.canvas.focus();
+    const other=a.ports[1-i].spoken.textContent;
+    const text=()=>p.spoken.textContent;
+    const choice=async(keys,expected)=>{
+      await a.keys(keys);
+      const button=p.buttons[49+p.selected]['aria-description'];
+      assert.match(button,expected);
+      assert.ok(text().endsWith('Selected '+(p.selected+1)+', '+button),text());
+      assert.equal(p.buttons[10]['aria-description'],button);
+    };
+    await choice('\n1',/Mistfin.*Rain boosts its Burst/);
+    await choice('2',/Sunchime.*Sun boosts its Burst/);
+    await choice('3',/Kitecap.*Gales boost its Burst/);
+    await choice('4',/Bramble.*hardest Strike/);
+    await choice('5',/Puddle.*Guard charges Burst/);
+    await choice('6',/Whistle.*best Burst in gales/);
+    await choice('k2\n',/Rookie.*Likes to strike.*Watch for Burst/);
+    await choice('2',/Ranger.*Adapts to your available moves/);
+    await choice('3',/Ace.*Plans ahead for the next forecast/);
+    await choice('1\n1',/Mistfin.*Burst 12 in Rain/);
+    assert.match(text(),/Choose lead\. Rookie/);
+    await choice('\n2',/Sunchime.*Burst 12 in Sun/);
+    assert.match(text(),/Choose reserve\. Lead Mistfin/);
+    await a.keys('1');
+    assert.match(text(),/Mistfin\. Already leading\. Pick another/);
+    assert.doesNotMatch(text(),/Burst/);
+    await choice('k5',/Puddle.*RAIN.*Strike 3.*Guard/);
+    await choice('\n4',/Bramble.*SUN.*Strike 5/);
+    await choice('\n',/Strike\. 3 damage\. Adds 1 charge/);
+    assert.equal(p.buttons[51]['aria-description'],'Burst. Need 2 charges');
+    await choice('2',/Guard\. Blocks up to 6 damage\. Adds 1 charge/);
+    await a.keys('\n');
+    assert.match(text(),/Resolving moves/);
+    assert.equal(p.buttons[50]['aria-description'],'');
+    assert.equal(p.buttons[10]['aria-description'],'');
+    await a.tick(1700);
+    await a.keys('2');
+    assert.match(text(),/1 charge.*Guard on cooldown/);
+    assert.doesNotMatch(text(),/Blocks|Adds/);
+    await a.keys('1\n');
+    await a.tick(1700);
+    assert.match(text(),/Strike\. 3 damage\. Full charge\. Burst ready/);
+    await choice('2',/Guard\. Blocks up to 6 damage\.$/);
+    await choice('3',i===0?/Burst\. 12 damage\. Uses 2 charges/:/Burst\. 8 damage\. Uses 2 charges/);
+    assert.match(text(),i===0?/RAIN for 2 turns/:/SUN for 2 turns/);
+    await choice('4',/Relay\. Switch to Bramble before hits/);
+    await a.keys('\n');
+    await a.tick(1700);
+    assert.match(text(),/Strike\. 5 damage\./);
+    await choice('4',/Relay\. Switch to Puddle before hits/);
+    assert.equal(a.ports[1-i].spoken.textContent,other);
+  }
+}
+
 async function accessibleDetails(){
   for(const expanded of [false,true]){
     const a=await tab(origin()), {buttons,spoken,canvas}=a.ports[0];
@@ -951,6 +1075,7 @@ async function accessibleDetails(){
     assert.equal(await a.keys('\n'),BATTLE);
     assert.equal(buttons[105]['aria-pressed'],undefined);
     assert.match(spoken.textContent,/Foe: Strike/);
+    assert.match(spoken.textContent,/Strike\. 5 damage\. Full charge\. Burst ready/);
     await a.keys('i');
     assert.doesNotMatch(spoken.textContent,/Foe:/);
     assert.match(spoken.textContent,/Rival team.*Puddle, 14 HP.*Whistle, 14 HP/);
@@ -1015,6 +1140,7 @@ if(require.main===module)(async()=>{
   await recoveryTabs();
   await tips();
   await accessibleDetails();
+  await accessibleChoices();
   await upgrade();
   await inputs();
   await trailDirections();

@@ -56,6 +56,13 @@ wb::SaveRevision transfer;
 
 #if defined(__EMSCRIPTEN__)
 const char* wb::Game::browserTrailAction() const {
+    const bool preview = page_ == Page::Challenge;
+    if (match_.stage == circuit::Stages && (preview || (mode_ == Story && overlay_ == Overlay::Quit))) {
+        static char warning[96];
+        std::snprintf(warning,sizeof warning,"Win streak %d. Best %d. %s",trip_.streak,trip_.best,
+                      preview ? "Leaving the battle ends your streak." : "Leaving ends your streak.");
+        return warning;
+    }
     if (page_==Page::Map) {
         const auto entry=screen::mapEntry(trip_,cursor_);
         return entry.action ? entry.action : "";
@@ -90,6 +97,69 @@ const char* wb::Game::browserRestriction(int choice) const {
         if (WildMove(choice) == WildMove::Guard) return screen::guardRecover;
         if (WildMove(choice) == WildMove::Burst) return screen::burstCharge;
         return "Already caught";
+    default: return "";
+    }
+}
+
+// The numbered controls and the live selection share the same preview.
+const char* wb::Game::browserPreview(int choice) const {
+    if (covered() || animation_ || choice < 0 || choice >= Count) return "";
+    static char preview[96];
+    switch (page_) {
+    case Page::Rival: return choice<3 ? screen::rivalTips[choice] : "";
+    case Page::Starter: return screen::starterTraits[choice];
+    case Page::Team: {
+        const auto& partner=species(choice);
+        const char* sky=screen::forecasts[int(partner.affinity)];
+        if (pickingReserve_ && choice==ours_.lead) return sky;
+        std::snprintf(preview,sizeof preview,"%s. %s.",sky,partner.trait);
+        return preview;
+    }
+    case Page::Pack: {
+        const char* sky=screen::forecasts[int(species(choice).affinity)];
+        const int level=trip_.level[choice];
+        if (!level) {
+            std::snprintf(preview,sizeof preview,"%s. Look in %s.",sky,screen::habitat(choice));
+            return preview;
+        }
+        const int goal=xpGoal(level);
+        char progress[24]="Max level.";
+        if (goal) std::snprintf(progress,sizeof progress,"XP %d of %d.",trip_.xp[choice],goal);
+        std::snprintf(preview,sizeof preview,"Level %d%s. %d HP. %s. %s",
+                      level,choice==trip_.lead ? ", lead" : "",maxHP(level),sky,progress);
+        return preview;
+    }
+    case Page::Battle: {
+        if (choice>=4 || !legal(state_,side_,Action(choice))) return "";
+        const auto move=Action(choice);
+        const auto& us=state_.team[side_];
+        if (move==Action::Guard)
+            return screen::guardCharges(us) ? "Blocks up to 6 damage. Adds 1 charge." : "Blocks up to 6 damage.";
+        if (move==Action::Relay) {
+            std::snprintf(preview,sizeof preview,"Switch to %s before hits.",species(us.id[1-us.active]).name);
+            return preview;
+        }
+        const char* charge=move==Action::Burst ? "Uses 2 charges." :
+                           us.charge==2 ? "Full charge. Burst ready." : "Adds 1 charge.";
+        std::snprintf(preview,sizeof preview,"%d damage. %s",power(state_,side_,move),charge);
+        return preview;
+    }
+    case Page::Wild: {
+        if (choice>=4) return "";
+        const auto move=WildMove(choice);
+        const int hit=available(trip_,foe_,move) ? damage(trip_,foe_,move) : 0;
+        preview[0]=0;
+        if (hit) std::snprintf(preview,sizeof preview,"%d damage.",hit);
+        if (choice==cursor_) {
+            char line[48];
+            const auto prompt=screen::wildPrompt(trip_,foe_,move,hit,line);
+            if (std::strcmp(prompt.text,browserRestriction(choice))!=0) {
+                const auto used=std::strlen(preview);
+                std::snprintf(preview+used,sizeof preview-used,"%s%s",hit ? " " : "",prompt.text);
+            }
+        }
+        return preview;
+    }
     default: return "";
     }
 }
@@ -134,7 +204,12 @@ const char* wb::Game::browserStatus() const {
 const char* wb::Game::browserPageStatus() const {
     static char line[512];
     if (overlay_ == Overlay::Flee) return "Flee this encounter?";
-    if (overlay_ == Overlay::Quit) return "Leave this battle?";
+    if (overlay_ == Overlay::Quit) {
+        const char* warning = browserTrailAction();
+        if (!*warning) return "Leave this battle?";
+        std::snprintf(line,sizeof line,"Leave this battle? %s Enter leaves. Press K to stay.",warning);
+        return line;
+    }
     if (overlay_ == Overlay::Roster) {
         std::snprintf(line,sizeof line,"Team details. Current damage.");
         for (int col=0;col<2;++col) {
@@ -161,7 +236,13 @@ const char* wb::Game::browserPageStatus() const {
             return "Title. One copy left. Continue, then press P to repair";
         return "Title";
     case Page::Rival: return "CPU difficulty";
-    case Page::Team: return pickingReserve_ ? "Choose reserve" : "Choose lead";
+    case Page::Team:
+        if (pickingReserve_)
+            std::snprintf(line,sizeof line,"Choose reserve. Lead %s",species(ours_.lead).name);
+        else
+            std::snprintf(line,sizeof line,"Choose lead. %s",
+                          mode_==Cpu ? screen::ranks[int(skill_)] : mode_==Host ? "Host" : "Join");
+        return line;
     case Page::Guide: {
         const auto& g = screen::guide[guide_];
         std::snprintf(line,sizeof line,"Guide. %s. %s %s %s %s %s %s Enter %s. A previous. K back.",
@@ -238,11 +319,7 @@ const char* wb::Game::browserPageStatus() const {
         return line;
     }
     case Page::Pack:
-        if (!trip_.level[cursor_]) {
-            std::snprintf(line,sizeof line,"Team. Look in %s",screen::habitat(cursor_));
-            return line;
-        }
-        std::snprintf(line,sizeof line,"Team. Level %d%s",trip_.level[cursor_],cursor_==trip_.lead ? ", lead" : "");
+        std::snprintf(line,sizeof line,"Team. %d of %d caught",caught(trip_),Count);
         return line;
     case Page::TrailMenu: return "Trail menu";
     case Page::Wild: {
@@ -282,6 +359,10 @@ const char* wb::Game::browserPageStatus() const {
                       species(trip_.lead).name,species(reserve_).name,
                       species(match_.foe.lead).name,species(match_.foe.reserve).name,
                       screen::forecasts[int(match_.sky)]);
+        if (!canAssist()) {
+            const auto used = std::strlen(line);
+            std::snprintf(line+used,sizeof line-used," %s Press K now to go back safely.",browserTrailAction());
+        }
         return line;
     case Page::Tune: {
         const auto& box = story::boxes[box_];
@@ -352,26 +433,7 @@ EMSCRIPTEN_KEEPALIVE const char* wb_save_action(int i,int confirm) {
 }
 EMSCRIPTEN_KEEPALIVE int wb_preparing(int i) { return games[i&1]->link().preparing(); }
 EMSCRIPTEN_KEEPALIVE const char* wb_restriction(int i,int choice) { return games[i&1]->browserRestriction(choice); }
-EMSCRIPTEN_KEEPALIVE const char* wb_wild_preview(int i,int choice) {
-    const auto& game = *games[i&1];
-    if (game.page()!=wb::Page::Wild || game.covered() || game.animating() || choice<0 || choice>=4) return "";
-    const auto& trip = game.journey();
-    const auto& foe = game.wild();
-    const auto move = wb::WildMove(choice);
-    const int hit = available(trip,foe,move) ? damage(trip,foe,move) : 0;
-    static char preview[96];
-    preview[0] = 0;
-    if (hit) std::snprintf(preview,sizeof preview,"%d damage.",hit);
-    if (choice==game.selected()) {
-        char line[48];
-        const auto prompt = wb::screen::wildPrompt(trip,foe,move,hit,line);
-        if (std::strcmp(prompt.text,game.browserRestriction(choice))!=0) {
-            const auto used = std::strlen(preview);
-            std::snprintf(preview+used,sizeof preview-used,"%s%s",hit ? " " : "",prompt.text);
-        }
-    }
-    return preview;
-}
+EMSCRIPTEN_KEEPALIVE const char* wb_preview(int i,int choice) { return games[i&1]->browserPreview(choice); }
 EMSCRIPTEN_KEEPALIVE int wb_assisting(int i) { return games[i&1]->assisting(); }
 EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }
 EMSCRIPTEN_KEEPALIVE int wb_pending_save(int i) { return int(games[i&1]->pendingSave()); }

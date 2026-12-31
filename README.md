@@ -142,7 +142,11 @@ The browser also accepts arrow keys. Tap **Map** or **Save** on the trail, **Jou
 
 **Screen readers.** Tab to a player’s display. Press **I** at the title for the guide, **Enter** for the next page and **K** to return. On the trail, follow the announced gold arrow and listen for the current **Enter** action. The map describes the selected destination, reward and travel options. Wild battles include damage previews and warnings when a move would knock out a creature. Save warnings stay available alongside ordinary game messages.
 
-The browser also exposes journal goals, signal box lamps and hints, lobby codes and confirmation, move restrictions, Assist, visible forecasts, both teams’ rosters and final scores. The illustrated map remains visual.
+When choosing a starter, listen for its trait. **Team** describes each caught creature’s level, HP, weather affinity and XP progress. Before a duel, you can compare CPU tactics and your lead and reserve. Highlight a move to hear its effect or why it’s unavailable.
+
+At the tower, the encore preview announces your streak and personal best. Press **K** there to return to the trail safely. During the duel, **K** opens a confirmation. Press **K** again to stay. Choosing **Leave** ends your current streak and keeps your personal best.
+
+The browser also exposes journal goals, signal box lamps and hints, lobby codes and confirmation, Assist, visible forecasts, both teams’ rosters and final scores. The illustrated map remains visual.
 
 ## How duels work
 

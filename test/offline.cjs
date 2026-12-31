@@ -11,9 +11,14 @@ if (fs.existsSync(path.join(site, 'index.html'))) {
   const html = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
   const installer = '<script>\n' + asset('install.js') + '\n</script>';
   assert(html.indexOf('id="webActions"') < html.indexOf('</footer>'));
-  const early = Buffer.from(html).subarray(0, 16384).toString();
-  assert.ok(early.includes(installer), 'a 16 KiB first response must include the complete installer');
-  assert(html.indexOf(installer) < html.indexOf('<style>'));
+  // A socket can close without an HTML end-of-file or DOMContentLoaded.
+  // At 4 KiB even the installer is incomplete, so the text must stand alone.
+  const bytes = Buffer.from(html);
+  const beforeScript = bytes.subarray(0, 4096).toString().split('<script>')[0];
+  assert.match(beforeScript, /<\/head>\s*<body>\s*<p id="startup" role="status">[^<]*reconnect and reload[^<]*<\/p>/);
+  const early = bytes.subarray(0, 8192).toString();
+  assert.ok(early.includes(installer), 'an 8 KiB first response must include the complete installer');
+  assert(html.indexOf(installer) < html.lastIndexOf('<style>'));
   assert.match(html, /id="tip"[^>]*>Starting the game…[^<]*reload online/);
   assert.equal(html.indexOf(installer), html.indexOf('<script>'), 'offline setup must run first');
   assert(!html.includes('src="/install.js"'));
@@ -169,7 +174,7 @@ async function installPrompt() {
     document: {
       addEventListener(type, fn) { events[type] = fn; },
       createElement:tag => tag === 'button' ? button : status,
-      querySelector:() => ({append() {}, insertBefore() { visible = true; }})
+      querySelector:selector => selector === '#webActions' ? {append() {}, insertBefore() { visible = true; }} : null
     }
   };
   vm.runInNewContext(asset('install.js').toString(), context);
@@ -214,7 +219,7 @@ async function installPrompt() {
 
 // Drive activation, parsing, timeouts and worker replies independently. An
 // interrupted response may never emit DOMContentLoaded in Chromium.
-function page({controlled=false, started=false, legacy=false}={}) {
+function page({controlled=false, started=false, legacy=false, fallback=null, disabled=false}={}) {
   const events = {}, timers = new Map(), replies = [], status = {setAttribute() {}};
   const listen = (type, fn) => { events[type] = fn; };
   const worker = {
@@ -235,11 +240,11 @@ function page({controlled=false, started=false, legacy=false}={}) {
     clearTimeout(ms) { timers.delete(ms); },
     MessageChannel:class { constructor() { this.port1 = this.port2 = {close() {}}; } },
     window:{addEventListener:listen, wildbandStarted:started, location:{reload() { reloads++; }}},
-    navigator:{serviceWorker:workers, onLine:true},
+    navigator:{serviceWorker:disabled ? undefined : workers, onLine:true},
     document:{
       currentScript:{src:legacy ? '/install.js' : ''}, addEventListener:listen,
       createElement:tag => tag === 'button' ? {setAttribute() {}, addEventListener:listen} : status,
-      querySelector:() => ({append() {}})
+      querySelector:selector => selector === '#startup' ? fallback : {append() {}}
     }
   };
   vm.runInNewContext(asset('install.js').toString(), context);
@@ -291,14 +296,37 @@ function earlyDocument() {
   assert.equal(p.reloads(), 1);
 }
 
+function interruptedStyles() {
+  // No worker, no footer and no DOMContentLoaded. Reuse the visible notice.
+  const fallback = {textContent:'Loading Wildband…', remove() { this.removed = true; }};
+  const p = page({disabled:true, fallback});
+  const document = p.context.document;
+  document.body = {};
+  document.querySelector = () => null;
+  p.timers.get(5000)();
+  assert.match(fallback.textContent, /Reconnect and reload online/);
+  assert(!fallback.removed);
+  assert.equal(p.reloads(), 0);
+  // A slow response can still finish. No notice should remain over the game.
+  const actions = {append(node) { node.parentNode = this; }};
+  document.querySelector = selector => selector === '#webActions' ? actions : null;
+  p.context.window.wildbandStarted = true;
+  p.fire('DOMContentLoaded');
+  assert(fallback.removed);
+  assert.equal(p.status.parentNode, actions);
+  assert.equal(p.status.textContent, 'Offline play unavailable');
+}
+
 function clippedTip() {
   // A partial paragraph can exist even though the footer has no controls.
   for (const textContent of ['', 'Starting the game…', 'Starting the game… If the game']) {
-    const p = page();
+    const fallback = {remove() { this.removed = true; }};
+    const p = page({fallback});
     const tip = {textContent};
     p.context.document.body = {};
     p.context.document.querySelector = selector => selector === '#tip' ? tip : null;
     p.fire('DOMContentLoaded');
+    assert(fallback.removed);
     assert.match(tip.textContent, /reload online/);
     assert.equal(p.reloads(), 0);
   }
@@ -346,6 +374,7 @@ function readiness() {
 
 startup();
 earlyDocument();
+interruptedStyles();
 clippedTip();
 readiness();
 Promise.all([worker(), installPrompt(), pendingReconnect()]).then(() =>

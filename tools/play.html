@@ -386,6 +386,7 @@ function showBoth(on){
 }
 function hint(){
   const overlay=ports[0].overlay;
+  const encore=(ports[0].page===16 || overlay===QUIT) && Module.UTF8ToString(Module._wb_trail_action(0));
   const help={
     0:'<strong>The Dawn Chorus.</strong> Press 1 then Enter for the story. Follow the gold arrow to bring the silent tower back to life.',
     8:'<strong>Press 4 then Enter for Bramble.</strong> Pick any starter with 1–6 and confirm with Enter. All six can finish the story.',
@@ -395,7 +396,7 @@ function hint(){
     13:'<strong>Press T or tap Team to see your collection.</strong> Enter returns to the trail.',
     15:'<strong>Choose a destination and press Enter.</strong> Track the story or a signal box, fly home or revisit your last win. I opens the journal.',
     16:'<strong>Press Enter to battle.</strong>'+
-       (ports[0].buttons[105].disabled?'':' Try I for Assist.')+
+       (encore?' K backs out safely. Leaving after the duel starts ends your streak.':' Try I for Assist.')+
        (ports[0].buttons[116].disabled?'':' Use T to change partners.'),
     17:'<strong>Enter continues or retries the duel.</strong> K returns to the trail.',
     18:ports[0].lamps
@@ -406,7 +407,8 @@ function hint(){
   };
   tip.innerHTML=dual?'<strong>Local link simulation.</strong> Host on one screen and join on the other. Click either keypad to control it.':
     overlay===FLEE?'<strong>Run away?</strong> Enter flees. Press K or tap Stay to keep battling.':
-    overlay===QUIT?'<strong>Leave battle?</strong> Enter leaves. Press K or tap Stay to keep battling.':
+    overlay===QUIT?'<strong>Leave battle?</strong> '+(encore?'Leaving ends your streak. ':'')+
+      'Enter leaves. Press K or tap Stay to keep battling.':
     overlay===ROSTER?'<strong>Team details.</strong> Press I or tap Return to resume the battle.':
     help[ports[0].page] || '<strong>Use arrows or number keys to select.</strong> Enter confirms, K goes back and I shows both teams in a duel.';
 }
@@ -570,21 +572,19 @@ function announce(i,p,key){
     const b=p.buttons[49+n], label=b.disabled?'':options?.[n]||'';
     const reason=label?Module.UTF8ToString(Module._wb_restriction(i,n)):'';
     let choice=reason?label+'. '+reason:label;
-    if(label && p.page===12){
-      const preview=Module.UTF8ToString(Module._wb_wild_preview(i,n));
-      if(preview)choice+=(/[.?!]$/.test(choice)?' ':'. ')+preview;
-    }
+    const preview=label?Module.UTF8ToString(Module._wb_preview(i,n)):'';
+    if(preview)choice+=(/[.?!]$/.test(choice)?' ':'. ')+preview;
     const current=!!choice && n===p.selected;
     if(b.choice!==choice)b.setAttribute('aria-description',choice);
     if(b.current!==current)b.setAttribute('aria-current',String(current));
     b.choice=choice;b.current=current;
     if(current && p.page!==18 && p.page!==19){
       status+=(/[.?!]$/.test(status)?' ':'. ')+'Selected '+(n+1)+', '+choice;
-      restriction=reason || (p.page===12?choice:'');
+      restriction=reason || (preview?choice:'');
     }
   }
   const warning=p.page===14;
-  const trail=p.page===9 || p.page===15;
+  const trail=p.page===9 || p.page===15 || p.page===16 || p.overlay===QUIT;
   const action=warning?Module.UTF8ToString(Module._wb_save_action(i,1)):
     trail?Module.UTF8ToString(Module._wb_trail_action(i)):restriction;
   p.buttons[10].setAttribute('aria-description',action || restriction);

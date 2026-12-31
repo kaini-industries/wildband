@@ -65,6 +65,7 @@ public:
     const char* browserStatus() const;
     bool showingNotice() const { return page_ == Page::World && notice_; }
     const char* browserRestriction(int choice) const;
+    const char* browserPreview(int choice) const;
     const char* browserTrailAction() const;
     bool assisting() const { return assist_; }
 #endif

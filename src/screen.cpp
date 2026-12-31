@@ -22,7 +22,7 @@ constexpr Color ink=rgb(0x10172d), navy=rgb(0x20304a), slate=rgb(0x344967),
     orange=rgb(0xff8568), blue=rgb(0x70dafa), dim=rgb(0x8ba4bb);
 using screen::forecasts;
 constexpr Color light[] = {gold,blue,mint};
-constexpr const char* ranks[] = {"Rookie","Ranger","Ace"};
+using screen::ranks;
 using screen::actions;
 
 void center(Canvas& c, int x, int y, const char* s, Color color=paper, int scale=1) {
@@ -174,8 +174,6 @@ void menu(Canvas& c, uint8_t cursor, uint32_t now, bool resume, WriteSave status
 }
 void rivals(Canvas& c, uint8_t cursor, uint32_t now) {
     header(c,"CHOOSE A RIVAL","CPU DUEL");
-    constexpr const char* tips[] = {"Likes to strike. Watch for Burst.",
-        "Adapts to your available moves.", "Plans ahead for the next forecast."};
     constexpr int icons[]={4,3,5};
     for (int i=0; i<3; ++i) {
         const bool hot=cursor==i;
@@ -186,7 +184,7 @@ void rivals(Canvas& c, uint8_t cursor, uint32_t now) {
         creature(c,icons[i],x+13,26,i<2,hot?(now/400)%2:0);
         center(c,x+37,81,ranks[i],hot?ink:paper);
     }
-    center(c,120,104,tips[cursor],mint);
+    center(c,120,104,screen::rivalTips[cursor],mint);
     foot(c,"1-3 Select   ENTER Next   K Back");
 }
 void guide(Canvas& c, int page) {
@@ -232,15 +230,7 @@ void Game::team(Canvas& c) const {
     center(c,185,pick?21:19,who.name,pick?light[tone]:paper,2);
     c.fillRect(5,100,230,18,navy);
     if(pick) {
-        static constexpr const char* traits[Count]={
-            "A shy flier. Rain boosts its Burst.",
-            "A tiny bell. Sun boosts its Burst.",
-            "A leaf kite. Gales boost its Burst.",
-            "Sharp quills give the hardest Strike!",
-            "A patient frog. Guard charges Burst.",
-            "An owl with the best Burst in gales."
-        };
-        center(c,120,105,traits[cursor_]);
+        center(c,120,105,screen::starterTraits[cursor_]);
         shortcut(c,6,"1-6","Browse");
         shortcut(c,90,"ENTER","Choose",gold);
         shortcut(c,196,"K","Back");
@@ -407,7 +397,7 @@ void Game::battle(Canvas& c) const {
         else hint=us.charge==2?"Full charge":"+1 charge";
     }
     else if (a==Action::Guard)
-        hint=us.id[us.active]==4 && us.charge<2?"Block 6, +1":"Block 6";
+        hint=screen::guardCharges(us)?"Block 6, +1":"Block 6";
     else if (a==Action::Burst) hint="Use 2 charges";
     else if (a==Action::Relay) hint=species(us.id[1-us.active]).name;
     c.drawText(4,125,hint,allowed?mint:orange);

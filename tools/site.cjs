@@ -45,19 +45,27 @@ function buildSite() {
     '<meta name="theme-color" content="' + manifest.theme_color + '">',
     '<link rel="manifest" href="/manifest.webmanifest">',
     '<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">',
-    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+    '<style>body{background:' + manifest.background_color + ';color:#fff1ce;font-family:system-ui,sans-serif}' +
+      '#startup{margin:1em;text-align:center;text-wrap:balance;line-height:1.5}' +
+      'body:has(#webActions) #startup{display:none}</style>'
   ];
-  // Start recovery before the large stylesheet, so even a first response
-  // ending in the middle of the page can install a complete offline copy.
+  // A broken connection can strand the parser inside the stylesheet without
+  // ever creating a body. Put a readable status and the installer first.
   // Keep serving install.js for returning clients with the previous HTML.
   const installer = assets['install.js'].toString();
   const loading = 'Starting the game…';
-  if (!html.includes('<style>') || !html.includes(loading) ||
+  const styles = /(<style>[\s\S]*?<\/style>)\s*<\/head>\s*<body>/;
+  if (!styles.test(html) || !html.includes(loading) ||
       !html.includes('id="webActions"') || /<\/script/i.test(installer))
     throw Error('Cannot embed offline installer');
   assets['index.html'] = html
     .replace(loading, loading + ' If the game doesn’t start, reload online.')
-    .replace('<style>', () => tags.join('\n') + '\n<script>\n' + installer + '\n</script>\n<style>');
+    .replace(styles, (_, css) => [
+      ...tags, '</head>', '<body>',
+      '<p id="startup" role="status">Loading Wildband… If it stalls, reconnect and reload this page.</p>',
+      '<script>', installer, '</script>', css
+    ].join('\n'));
   const worker = assets['sw.js'].toString();
   const key = digest(assets);
   // Pin both initial installation and later cache repairs to this exact build.

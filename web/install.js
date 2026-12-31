@@ -16,10 +16,10 @@
     window.location.reload();
   }
 
-  // The installer runs in the head. Attach the controls once the footer
+  // The installer runs before the game. Attach the controls once the footer
   // exists, keeping Export and Import first in the reading and tab order.
   const install = document.createElement('button');
-  let pending, fallback;
+  let pending, fallback = document.querySelector('#startup');
   function placeActions() {
     const actions = document.querySelector('#webActions');
     if (!actions) return;
@@ -31,19 +31,17 @@
   function checkStartup() {
     clearTimeout(startupTimer);
     placeActions();
-    // The body can be empty or end inside the loading paragraph. Provide
-    // complete instructions even if the worker cannot download a copy.
+    // Keep one complete notice even if the response ends inside the tip.
     if (!status.parentNode && !window.wildbandStarted && document.body) {
-      const advice = 'Wildband didn’t finish loading. Reconnect and reload online.';
       const tip = document.querySelector('#tip');
-      if (tip) {
-        tip.textContent = advice;
-      } else if (!fallback) {
+      if (tip) fallback?.remove();
+      if (!tip && !fallback) {
+        // Older pages load this installer separately, without #startup.
         fallback = document.createElement('p');
         fallback.setAttribute('role', 'status');
-        fallback.textContent = advice;
         document.body.prepend(fallback);
       }
+      (tip || fallback).textContent = 'Wildband didn’t finish loading. Reconnect and reload online.';
     }
     waitingForGame = false;
     recover();

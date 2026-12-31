@@ -9,6 +9,20 @@
 namespace wb::screen {
 inline constexpr const char* forecasts[] = {"SUN","RAIN","GALE"};
 inline constexpr const char* actions[] = {"Strike","Guard","Burst","Relay"};
+inline constexpr const char* ranks[] = {"Rookie","Ranger","Ace"};
+inline constexpr const char* rivalTips[] = {
+    "Likes to strike. Watch for Burst.",
+    "Adapts to your available moves.",
+    "Plans ahead for the next forecast."
+};
+inline constexpr const char* starterTraits[Count] = {
+    "A shy flier. Rain boosts its Burst.",
+    "A tiny bell. Sun boosts its Burst.",
+    "A leaf kite. Gales boost its Burst.",
+    "Sharp quills give the hardest Strike!",
+    "A patient frog. Guard charges Burst.",
+    "An owl with the best Burst in gales."
+};
 inline constexpr auto leading = "Already leading. Pick another.";
 inline constexpr auto flagLocked = "Win your first duel to unlock";
 inline constexpr auto guardRecover = "Strike while Guard recovers.";
@@ -57,6 +71,10 @@ WildPrompt wildPrompt(const Journey&, const Encounter&, WildMove, int hit, char 
 inline const char* blockedMove(Action a) {
     return a==Action::Guard ? "Guard on cooldown" :
            a==Action::Burst ? "Need 2 charges" : "No reserve";
+}
+
+inline bool guardCharges(const Team& team) {
+    return team.id[team.active]==4 && team.charge<2;
 }
 
 inline void rosterMoves(State preview, int side, int slot, char (&label)[26]) {
