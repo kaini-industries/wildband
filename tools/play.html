@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wildband • The Dawn Chorus</title>
+<!--NOTICE-->
+<style>
+:root{color-scheme:dark;--paper:#fff1ce;--apricot:#fdb75d;--ground:#152d31;--navy:#10262c;--mint:#9be7d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);font-family:"Avenir Next",Avenir,"Trebuchet MS",sans-serif;color:var(--paper)}
+main{display:flex;flex-direction:column;justify-content:center;min-height:100svh;margin:auto;padding:22px;max-width:824px;gap:20px}
+main.dual{max-width:1510px}
+header,.strip,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:13px}
+h1{margin:0;font-size:clamp(24px,4.3vw,40px);line-height:1;font-weight:900;letter-spacing:-1.5px}
+.brand svg{height:41px;width:40px;color:var(--apricot)}
+button{cursor:pointer;font:inherit;touch-action:manipulation}
+button:focus-visible,canvas:focus-visible{outline:3px solid #58d5f3;outline-offset:4px}
+#toggle{background:transparent;border:1px solid #87b9ab;border-radius:6px;color:var(--mint);font-size:15px;font-weight:600;padding:10px 14px}
+#toggle:hover{background:#203e42}
+#units{display:grid;gap:24px;grid-template-columns:1fr}
+.dual #units{grid-template-columns:repeat(2,minmax(0,1fr))}
+.unit{min-width:0;color:var(--navy);padding:clamp(11px,2vw,22px);border-radius:16px 16px 26px 16px;background:#efdfb7;border-top:3px solid #fff1d0;box-shadow:0 6px #b49772,0 11px #0f2226}
+.unit+ .unit{background:#a6d6c6;border-top-color:#baf5dd;box-shadow:0 6px #659991,0 11px #0f2226}
+.strip{margin:0 3px 11px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:1.3px}
+.strip span{display:flex;align-items:center;gap:8px}
+.strip span:before{content:"";display:block;width:9px;height:9px;background:#747d6c;box-shadow:0 0 0 2px #243d3f;border-radius:100%}
+.active .strip span:before{background:#fe722f}
+.vents{background:repeating-linear-gradient(90deg,#173138 0 3px, transparent 3px 7px);width:60px;height:12px;transform:skew(-15deg)}
+canvas{display:block;box-sizing:content-box;width:calc(100% - 16px);height:auto;aspect-ratio:240/135;image-rendering:pixelated;background:#10172d;border:8px solid #15232d;border-radius:7px}
+.row{margin:16px 0 5px;display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.row button{background:#29424a;color:#fff4d5;font-weight:700;border:0;border-radius:6px;padding:5px 2px;height:43px;box-shadow:0 4px #0d222a;line-height:1.1;font-size:16px}
+.row+.row{margin-top:12px;grid-template-columns:1fr 1fr 1fr 2fr}
+.row.arrows{grid-template-columns:repeat(5,1fr)}
+.row.arrows button{font-size:22px;touch-action:none;user-select:none}
+.row.arrows button:last-child{font-size:16px;background:#306961}
+.row button.ok{color:#272631;background:#ff965c;box-shadow:0 4px #a84d2f}
+.row button:disabled{opacity:.55;cursor:default}
+.row button:enabled:hover{filter:brightness(1.15)}
+.row button:active,.row button.hit{transform:translateY(3px);box-shadow:0 1px #132833}
+footer{color:#bdd3ca;font-size:14px;line-height:1.55;gap:5px;padding:4px 1px 0}
+footer strong{color:var(--paper)}
+footer span{font-size:12px;letter-spacing:.9px;text-transform:uppercase}
+#tip{max-width:80ch;margin:0}
+[hidden]{display:none!important}
+@media(min-width:750px) and (max-height:810px){
+ main{padding-block:12px;gap:14px}
+ main:not(.dual){max-width:clamp(584px,calc(177.78svh - 465px),824px)}
+ footer span{display:none}
+}
+@media(max-width:880px){.dual #units{grid-template-columns:1fr}.dual .unit{max-width:610px;width:100%;margin:auto}}
+@media(max-width:520px){main{justify-content:flex-start;padding:24px 10px;gap:16px}.brand{gap:5px}.brand svg{width:26px}#toggle{padding:10px;font-size:13px}.row{gap:5px;margin-top:12px}.row button{font-size:14px;height:44px}.strip{font-size:10px}.unit{padding:9px}.vents{width:36px}canvas{border-width:4px;width:calc(100% - 8px)}footer span{display:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand">
+ <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" aria-hidden="true">
+ <path d="M12 37l8-24 8 24m-12-9 9 6m-10 0 9-6M14 7q-6 6 0 12m12 0q6-6 0-12M9 2Q-2 13 9 24M31 2q11 11 0 22"/>
+ <circle cx="20" cy="13" r="2.5" fill="currentColor"/></svg>
+ <h1>Wildband</h1></div>
+ <button id="toggle" type="button" aria-pressed="false">+ Second player</button>
+</header>
+<div id="units"></div>
+<footer><p id="tip" aria-live="polite">Starting the game…</p><span>Cardputer ADV &nbsp; / &nbsp; %%VERSION%%</span></footer>
+<noscript>Enable JavaScript to play the offline edition.</noscript>
+</main>
+<script>
+const main=document.querySelector('main'), units=document.querySelector('#units'),
+      toggle=document.querySelector('#toggle'), tip=document.querySelector('#tip');
+let active=0, dual=false, ready=false, paused=false, last=null, playTime=0;
+const sleepGap=2000;
+// Keep the overlay values aligned with wb::Overlay in game.h.
+const ROSTER=1, QUIT=2, FLEE=3;
+const SYNC=1, LOCKED=2, ANIMATING=3; // wb_waiting in desktop.cpp
+const heldDirections=new Set();
+// A button can change meaning between pointer down and click. In particular
+// a disabled button can be enabled by the time a mouse or finger is lifted.
+function bindAction(port,element,action){
+  let start=null;
+  element.onpointerdown=e=>{
+    start=e.button===0 && !element.disabled && !paused && !document.hidden
+      ? {revision:port.revision,id:e.pointerId} : null;
+  };
+  element.onpointercancel=()=>{start=null};
+  element.onclick=e=>{
+    const down=start;
+    start=null;
+    if(element.disabled)return;
+    // Keyboard and assistive activation send clicks without a pointer.
+    if(e.detail && (!down || down.revision!==port.revision ||
+        (e.pointerId!=null && down.id!==e.pointerId)))return;
+    action(e);
+  };
+}
+const ports=[0,1].map(i=>{
+  const unit=document.createElement('section');
+  unit.className='unit';unit.setAttribute('aria-label','Player '+(i+1));
+  unit.innerHTML='<div class="strip"><span>Player 0'+(i+1)+'</span><i class="vents"></i></div>'+
+    '<canvas width="240" height="135" aria-label="Player '+(i+1)+' display"></canvas><div class="row"></div><div class="row"></div>';
+  units.append(unit);
+  const canvas=unit.querySelector('canvas'), rows=unit.querySelectorAll('.row');
+  const ctx=canvas.getContext('2d',{alpha:false}), image=ctx.createImageData(240,135);
+  const port={unit,canvas,ctx,image,queue:[],buttons:{},rows,revision:0};
+  for(const [key,icon,name] of [[128,'←','Left'],[130,'↑','Up'],[131,'↓','Down'],[129,'→','Right']]){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=icon;b.hidden=true;
+    b.setAttribute('aria-label','Player '+(i+1)+' '+name);
+    b.onpointerdown=e=>{
+      if(e.button!==0)return;
+      b.setPointerCapture(e.pointerId);
+      press(i,key);
+      port.hold={key,next:performance.now()+320};
+    };
+    b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>{port.hold=null;b.blur()};
+    b.onclick=e=>{if(!e.detail)press(i,key)};
+    rows[0].append(b);
+    port.buttons[key]=b;
+  }
+  for(const [key,title] of [[49,'1'],[50,'2'],[51,'3'],[52,'4'],[53,'5'],[54,'6'],[109,'Map'],[107,'Back'],[105,'Info'],[116,'Team'],[10,'Enter']]){
+    const b=document.createElement('button');
+    b.type='button';b.textContent=title;b.setAttribute('aria-label','Player '+(i+1)+' '+title);
+    if(key===10)b.className='ok';
+    bindAction(port,b,e=>{if(e.detail)b.blur();press(i,port.page===9 && key===105 ? 112 : key)});
+    rows[(key>=49&&key<=54)||key===109?0:1].append(b);
+    port.buttons[key]=b;
+  }
+  unit.onpointerdown=()=>focusBoard(i);
+  bindAction(port,canvas,e=>{
+    if(!ready || port.overlay || port.waiting>=LOCKED || (port.waiting===SYNC && port.page!==5))return;
+    const x=(e.offsetX/canvas.clientWidth)*240,y=(e.offsetY/canvas.clientHeight)*135;
+    const page=Module._wb_page(i);
+    let digit=0;
+    if((page===0 || page===11) && y>=71 && y<120)digit=1+(x>=120)+2*(y>=96);
+    if(page===1 && y>=19 && y<96)digit=1+Math.floor(x/80);
+    if([2,8,10].includes(page) && x>=3 && x<130 && y>=20 && y<96)digit=1+Math.min(2,Math.floor((x-3)/42))+3*(y>=58);
+    if((page===5 || page===12) && y>=86 && y<121)digit=1+(x>=120)+2*(y>=104);
+    if(page===15 && x>=139 && x<236 && y>=18 && y<102)digit=1+Math.floor((y-18)/14);
+    if(page===18 && x>=12 && x<228 && y>=42 && y<88){
+      const n=Module._wb_lamps(i);
+      digit=Math.min(n,1+Math.floor((x-12)/Math.floor(216/n)));
+    }
+    if(digit>0)press(i,48+digit);
+  });
+  return port;
+});
+function focusBoard(i){
+  if(active!==i){
+    heldDirections.clear();
+    ports[active].hold=null;
+    ++ports[active].revision;
+  }
+  active=i;
+  ports.forEach((p,n)=>p.unit.classList.toggle('active',n===i));
+}
+function showBoth(on){
+  dual=on;
+  for(const p of ports)++p.revision;
+  main.classList.toggle('dual',dual);ports[1].unit.hidden=!dual;
+  toggle.setAttribute('aria-pressed',String(dual));
+  toggle.textContent=dual?'Single screen':'+ Second player';
+  if(!dual){
+    ports[1].queue.length=0;ports[1].hold=null;
+    focusBoard(0);
+  }
+  hint();
+}
+function hint(){
+  const overlay=ports[0].overlay;
+  const help={
+    0:'<strong>The Dawn Chorus.</strong> Press 1 then Enter for the story. Follow the gold arrow to bring the silent tower back to life.',
+    8:'<strong>Press 4 then Enter for Bramble.</strong> Pick any starter with 1–6 and confirm with Enter. All six can finish the story.',
+    9:'<strong>Walk with WASD or the arrows.</strong> Enter interacts. M opens the map, I shows your team and K opens the menu.',
+    12:'<strong>Weaken the wild creature.</strong> Catch a new species at one-third HP or less for a sure catch. K lets you run.',
+    13:'<strong>Press T or tap Team to see your collection.</strong> Enter returns to the trail.',
+    15:'<strong>Choose a destination and press Enter.</strong> Track the story or a signal box, fly home or revisit your last win. I opens the journal.',
+    16:'<strong>Press Enter to battle.</strong>'+
+       (ports[0].buttons[105].disabled?'':' Try I for Assist.')+
+       (ports[0].buttons[116].disabled?'':' Use T to change partners.'),
+    17:'<strong>Enter continues or retries the duel.</strong> K returns to the trail.',
+    18:'<strong>Light every lamp.</strong> Enter flips a switch and its neighbors. Press I for a hint, then Enter to use it.',
+    19:'<strong>Choose a goal with 1–6.</strong> K opens the map again. After your final win you can replay the ending on page 6.',
+    20:'<strong>The tower is back on air.</strong> Press Enter to keep exploring and take on the tower encore.'
+  };
+  tip.innerHTML=dual?'<strong>Local link simulation.</strong> Host on one screen and join on the other. Click either keypad to control it.':
+    overlay===FLEE?'<strong>Run away?</strong> Enter flees. Press K or tap Stay to keep battling.':
+    overlay===QUIT?'<strong>Leave battle?</strong> Enter leaves. Press K or tap Stay to keep battling.':
+    overlay===ROSTER?'<strong>Team details.</strong> Press I or tap Return to resume the battle.':
+    help[ports[0].page] || '<strong>Use arrows or number keys to select.</strong> Enter confirms, K goes back and I shows both teams in a duel.';
+}
+showBoth(false);
+toggle.onclick=e=>{if(e.detail)toggle.blur();showBoth(!dual)};
+function press(i,key){
+  if(!ready || ports[i].page===undefined || paused || document.hidden)return;
+  focusBoard(i);
+  if(ports[i].queue.length<4)ports[i].queue.push(key);
+  const b=ports[i].buttons[key];
+  if(b){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),90)}
+}
+// Every game action that can checkpoint runs synchronously in a slot lock.
+// The C++ writer refuses to write without it, including in the fallback below.
+// A busy slot must not freeze the game or defer input until after the tab hides.
+async function withSlot(i,action){
+  const p=ports[i], ticket=p.pending={};
+  const run=lock=>{
+    if(p.pending!==ticket)return;
+    p.pending=null;
+    Module['wbLockedSlot']=lock?i:-1;
+    try{action(lock)}finally{Module['wbLockedSlot']=-1}
+  };
+  if(!Module['wbLocksAvailable'])return run(null);
+  try{
+    await navigator.locks.request('wildband.journey'+i,{ifAvailable:true},run);
+  }catch(error){
+    if(p.pending!==ticket)throw error; // never replay an action that threw
+    Module['wbLocksAvailable']=false;
+    run(null);
+  }
+}
+function cancelInput(p){
+  p.queue.length=0;p.hold=null;++p.revision;
+  if(!p.saving)p.pending=null; // invalidate any input waiting for its lock
+}
+function flushGames(){
+  paused=true;
+  heldDirections.clear();
+  if(!ready)return;
+  ports.forEach((p,i)=>{
+    cancelInput(p);
+    if(p.saving)return;
+    if(!Module._wb_dirty(i))return;
+    p.saving=true;
+    withSlot(i,lock=>{
+      p.saving=false;
+      if(lock)Module._wb_save(i);
+      else Module._wb_skipped(i);
+    });
+  });
+}
+function resumeGames(){
+  paused=false;
+  last=null;
+  // A frozen page might never have received the lock callback. Discard it
+  // before handling fresh input and show the skipped-save warning.
+  ports.forEach((p,i)=>{
+    if(!p.saving)return;
+    p.pending=null;p.saving=false;
+    Module._wb_skipped(i);
+  });
+}
+window.addEventListener('pagehide',flushGames);
+window.addEventListener('pageshow',resumeGames);
+document.addEventListener('visibilitychange',()=>document.hidden?flushGames():resumeGames());
+window.addEventListener('blur',()=>{
+  heldDirections.clear();
+  ports.forEach(p=>{p.hold=null;++p.revision});
+});
+const physicalKey=e=>e.code||e.key.toLowerCase();
+document.addEventListener('keyup',e=>heldDirections.delete(physicalKey(e)));
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.altKey||e.ctrlKey||paused||document.hidden)return;
+  const walk=ports[active].page===9 && /^(ArrowUp|ArrowDown|ArrowLeft|ArrowRight|[wasd])$/i.test(e.key);
+  if(e.repeat){
+    if(walk||e.key==='Enter'||e.key===' ')e.preventDefault();
+    if(!walk || !heldDirections.has(physicalKey(e)))return;
+    if(performance.now() - (ports[active].step||0)<124)return;
+    ports[active].step=performance.now();
+  }else if(walk){
+    heldDirections.add(physicalKey(e));
+  }
+  if((e.key==='Enter'||e.key===' ') && e.target.matches('button:focus-visible'))return;
+  const special={ArrowUp:130,ArrowDown:131,ArrowLeft:128,ArrowRight:129,Enter:10,Escape:27,Backspace:8};
+  const key=special[e.key]||(e.key.length===1?e.key.charCodeAt(0):0);
+  if(!key)return;
+  e.preventDefault();
+  if(e.target.matches('button'))e.target.blur();
+  press(active,key);
+});
+function render(ms){
+  requestAnimationFrame(render);
+  if(paused || document.hidden)return;
+  const delta=last===null?0:ms-last;
+  if(last!==null && delta<30)return;
+  last=ms;
+  // Both simulated radios stop together while hidden. A sleeping computer
+  // can also suspend frames without firing a visibility event.
+  if(delta>=sleepGap){heldDirections.clear();ports.forEach(cancelInput)}
+  else playTime+=delta;
+  const now=playTime; // capture one time for both boards and delayed locks
+  for(let i=0;i<2;++i){
+    const p=ports[i];
+    if(p.pending)continue;
+    if(p.hold && p.page===9 && ms>=p.hold.next && (dual || i===0)){
+      press(i,p.hold.key);p.hold.next=ms+140;
+    }
+    if(p.queue.length)withSlot(i,()=>{
+      if(performance.now()-ms>=sleepGap)cancelInput(p);
+      else frame(i,now);
+    });
+    else frame(i,now);
+  }
+}
+function frame(i,ms){
+  const p=ports[i];
+  const ptr=Module._wb_frame(i,ms|0,p.queue.shift()||0)>>>1;
+  const page=Module._wb_page(i), overlay=Module._wb_overlay(i), waiting=Module._wb_waiting(i);
+  const selected=Module._wb_selected(i), changed=p.page!==page || p.overlay!==overlay || p.waiting!==waiting;
+  // The queue belongs to the previous controls, including same-page
+  // changes such as lead → reserve, overlays and the end of a turn.
+  // Walking also gates one controller poll, but keeps the map controls.
+  const transition=changed || (page!==9 && Module._wb_gated(i));
+  if(transition)p.queue.length=0;
+  if(transition || p.selected!==selected)++p.revision;
+  p.selected=selected;
+  if(changed){
+    if(active===i)heldDirections.clear();
+    p.page=page;
+    p.overlay=overlay;
+    p.waiting=waiting;
+    if(!dual && i===0 && page===4)showBoth(true);
+    const walking=page===9;
+    const animating=waiting===ANIMATING;
+    const count=overlay || waiting>=LOCKED?0:page===18?Module._wb_lamps(i):[4,3,6,0,0,4,0,0,6,0,6,4,4,0,0,6,0,0,0,6,0][page];
+    p.hold=null;
+    p.rows[0].classList.toggle('arrows',walking);
+    for(let n=1;n<=6;n++){
+      p.buttons[48+n].disabled=n>count;
+      p.buttons[48+n].hidden=walking;
+    }
+    for(let n=128;n<=131;n++)p.buttons[n].hidden=!walking;
+    p.buttons[109].hidden=!walking;
+    const info={9:'Save',15:'Journal',16:'Assist',18:'Hint'}[page]||'Info';
+    const back=overlay===QUIT||overlay===FLEE?'Stay':walking?'Menu':page===12?'Run':'Back';
+    const ok=overlay===QUIT?'Leave':overlay===FLEE?'Flee':overlay===ROSTER?'Return':'Enter';
+    for(const [k,label] of [[107,back],[105,info],[116,page===16?'Reserve':'Team'],[10,ok]]){
+      p.buttons[k].textContent=label;
+      p.buttons[k].setAttribute('aria-label','Player '+(i+1)+' '+label);
+    }
+    p.buttons[107].disabled=page===0 || animating;
+    p.buttons[10].disabled=!!waiting && !overlay;
+    p.buttons[105].disabled=animating || (overlay?overlay!==ROSTER:page===16?!Module._wb_assist(i):![0,5,9,15,18].includes(page));
+    p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay || ![6,9,10,11,13].includes(page);
+    if(i===0)hint();
+  }
+  if(i===1&&!dual)return;
+  const words=Module.HEAPU16, rgba=p.image.data;
+  for(let j=0;j<32400;j++){
+    const v=words[ptr+j],r=v>>11,g=v>>5&63,b=v&31;
+    rgba[4*j]=(r<<3)|(r>>2);rgba[4*j+1]=(g<<2)|(g>>4);rgba[4*j+2]=(b<<3)|(b>>2);rgba[4*j+3]=255;
+  }
+  p.ctx.putImageData(p.image,0,0);
+}
+var Module={onRuntimeInitialized(){
+  Module['wbLocksAvailable']=false;
+  try{Module['wbLocksAvailable']=typeof navigator.locks?.request==='function'}catch{}
+  Module._wb_init(crypto.getRandomValues(new Uint32Array(1))[0]);
+  ready=true;requestAnimationFrame(render);
+},onAbort(){tip.textContent='Unable to start Wildband. Open this file in a browser with WebAssembly enabled.'}};
+</script>
+<script>
+/*WASM*/
+</script>
+</body>
+</html>

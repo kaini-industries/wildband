@@ -1,0 +1,618 @@
+// Execute the built HTML and its real WebAssembly in isolated, deterministic
+// tabs. The DOM, clock, Web Locks and localStorage are simulated in memory.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const html = fs.readFileSync(path.join(__dirname,'../dist/Play-Wildband.html'),'utf8');
+const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)]
+  .map(m=>new vm.Script(m[1].replaceAll('\0','\uFFFD')));
+const settle = ()=>new Promise(resolve=>setImmediate(resolve));
+const HOME=0, TEAM=2, LOBBY=4, BATTLE=5, RESULT=6, STARTER=8, WORLD=9, PACK=10, WILD=12, REWARD=13, WARNING=14;
+const MAP=15, CHALLENGE=16, PRIZE=17, TUNE=18, JOURNAL=19;
+
+function element() {
+  return {
+    classList: {add(){},remove(){},toggle(){}}, setAttribute(){}, append(){}, blur(){},
+    querySelector: element, querySelectorAll: ()=>[element(),element()], setPointerCapture(){},
+    getContext: ()=>({
+      createImageData: ()=>({data:new Uint8Array(240*135*4)}), putImageData(){}
+    })
+  };
+}
+
+function origin() {
+  return {records:new Map(), busy:new Set(), lockErrors:[], writes:0};
+}
+function record(store, name='0a') {
+  return Buffer.from(store.records.get('wildband.trail'+name),'hex');
+}
+async function tab(store, seed=1, support=true) {
+  let time=0, held=null;
+  const control={};
+  const locks={async request(name,options,run) {
+    await Promise.resolve();
+    if(control.reject)throw Error('Storage blocked');
+    if(control.delay)await new Promise(resolve=>control.release=resolve);
+    if(store.busy.has(name))return run(null);
+    store.busy.add(name);
+    held=name;
+    try{return run({name})}finally{held=null;store.busy.delete(name)}
+  }};
+  const events=()=>({addEventListener(name,fn){this[name]=fn}});
+  const c=vm.createContext({
+    window:events(), document:{...events(),createElement:element,querySelector:element},
+    navigator:support?{locks}:{}, crypto:{getRandomValues(a){a[0]=seed;return a}},
+    console, TextDecoder, URL, performance:{now:()=>time}, requestAnimationFrame(){}, setTimeout(){},
+    localStorage:{
+      getItem(k){
+        if(control.unreadable)throw Error('Read failed');
+        return store.records.get(k)??null;
+      },
+      setItem(k,v){
+        if(held!==k.slice(0,-1).replace('wildband.trail','wildband.journey'))store.lockErrors.push(k);
+        if(control.unwritable || k===control.failedKey)throw Error('Write failed');
+        ++store.writes;
+        store.records.set(k,v);
+      }
+    }
+  });
+  for(const script of scripts)script.runInContext(c);
+  for(let i=0;i<500 && !vm.runInContext('ready',c);++i)
+    await new Promise(resolve=>setTimeout(resolve,10));
+  assert.ok(vm.runInContext('ready',c),'Game startup timed out');
+  const ports=vm.runInContext('ports',c);
+  const page=(i=0)=>c.Module._wb_page(i);
+  // The map's top 14 rows contain the fixed status bar and NO SAVE badge.
+  const status=()=>Buffer.from(ports[0].image.data.subarray(0,14*240*4));
+  const tick=async(ms=33)=>{
+    c.render(time+=ms);
+    await settle();
+    assert.deepEqual(store.lockErrors,[],'write without the correct exclusive slot lock');
+    return page();
+  };
+  const enqueue=chars=>{
+    for(const key of chars)c.document.keydown({
+      key:key==='\n'?'Enter':key, preventDefault(){}, target:{matches:()=>false}
+    });
+  };
+  const keys=async(chars,burst=false)=>{
+    if(burst)enqueue(chars);
+    for(const key of chars){if(!burst)enqueue(key);await tick()}
+    return page();
+  };
+  const tap=(key,i=0)=>{
+    const button=ports[i].buttons[key];
+    assert.ok(!button.disabled && !button.hidden,'inactive touch button '+key);
+    if(button.onpointerdown)button.onpointerdown({button:0,pointerId:1});
+    button.onclick({detail:1,pointerId:1});
+  };
+  const hide=async hidden=>{
+    c.document.hidden=hidden;
+    c.document.visibilitychange();
+    await settle();
+  };
+  await tick();
+  return {c,ports,control,keys,tap,tick,enqueue,hide,page,status};
+}
+
+async function catchFirst(a) {
+  await a.keys('dd',true);
+  assert.equal(await a.tick(250),WILD);
+  assert.equal(await a.keys('k\n',true),WILD,'unseen flee confirmation');
+  await a.keys('k');
+  for(const move of '1114'){
+    await a.keys(move+'\n',true);
+    await a.tick(1100);
+  }
+  assert.equal(a.page(),REWARD);
+}
+
+async function dawnChorus() {
+  const store=origin(), a=await tab(store);
+  assert.equal(await a.keys('\n\n'),WORLD);
+  assert.equal(record(store)[11],3,'Bramble should be the suggested starter');
+  await a.keys('dd',true);
+  assert.equal(await a.tick(250),WILD);
+  for(let turn=0;turn<4;turn++){
+    a.tap(10);
+    await a.tick();
+    await a.tick(1100);
+  }
+  assert.equal(a.page(),REWARD,'three strikes then automatic Catch focus');
+  assert.equal(await a.keys('\n'),WORLD);
+  a.tap(109);
+  assert.equal(await a.tick(),MAP);
+  a.tap(105);
+  assert.equal(await a.tick(),JOURNAL);
+  assert.equal(await a.keys('kk'),WORLD);
+  assert.equal(await a.keys('aas\n'),CHALLENGE);
+  assert.ok(a.ports[0].buttons[116].disabled,'only two creatures in team');
+  a.tap(105);
+  await a.tick();
+  a.tap(10);
+  assert.equal(await a.tick(),BATTLE);
+  for(let i=0;i<12 && a.page()===BATTLE;i++){
+    await a.keys('1\n',true);
+    await a.tick(1700);
+  }
+  assert.equal(a.page(),PRIZE);
+  const last=['0a','0b'].map(slot=>record(store,slot)).sort((x,y)=>y.readUInt32LE(4)-x.readUInt32LE(4))[0];
+  assert.equal(last[12]>>4,1,'story victory saved under slot lock');
+  const b=await tab(store);
+  assert.equal(await b.keys('\nm5\nm6\n\n'),CHALLENGE,'reloaded flag returns to Pico for practice');
+  await b.keys('k');
+  // Walk the safe roads from camp and solve each box with touch hints.
+  const roads=['dssdddddddwwddwwwwwddwwwddwwaaaaaasaaa',
+               'wwwwaaawwwwwaaaaaaaawaaaaaaasa','dssdddddddwwddwwwwwddwdddddds'];
+  for(const [box,road] of roads.entries()){
+    await b.keys('m5\nm'+(2+box)+'\n');
+    assert.equal(await b.keys(road+'\n'),TUNE);
+    for(let i=1;i<=6;i++) assert.equal(b.ports[0].buttons[48+i].disabled,i>4+box);
+    const writes=store.writes;
+    for(let i=0;i<4+box && store.writes===writes;i++){
+      b.tap(105);
+      await b.tick();
+      b.tap(10);
+      await b.tick();
+    }
+    assert.equal(store.writes,writes+1,'box completion checkpoint');
+    assert.equal(await b.keys('\n'),WORLD);
+  }
+}
+
+async function inputs() {
+  const store=origin(), a=await tab(store);
+  assert.equal(await a.keys('\n\n',true),STARTER);
+  assert.equal(store.writes,0);
+  assert.equal(await a.keys('4\n',true),WORLD);
+  assert.equal(record(store)[11],3,'queued number then Enter should select Bramble');
+  await catchFirst(a);
+  assert.equal(a.ports[0].buttons[116].textContent,'Team');
+  a.tap(116);
+  assert.equal(await a.tick(),PACK);
+
+  const b=await tab(origin());
+  assert.equal(await b.keys('2\n\n'),TEAM);
+  assert.equal(await b.keys('4\n\n',true),TEAM,'unseen reserve');
+  assert.equal(await b.keys('5\n',true),BATTLE);
+  assert.equal(await b.keys('k\n',true),BATTLE,'unseen quit confirmation');
+  await b.keys('k');
+  await b.keys('1\n',true);
+  await b.tick(1650);
+  await b.keys('1\n',true);
+  b.enqueue('3\n');
+  await b.tick(1650);
+  await b.tick();
+  assert.equal(b.c.Module._wb_gated(0),0,'unexpected Strike after the animation');
+  await b.keys('3\n',true);
+  assert.equal(b.c.Module._wb_gated(0),1,'fresh Burst should animate');
+}
+
+async function pointerTransitions(){
+  const a=await tab(origin(),192);
+  const port=a.ports[0], enter=port.buttons[10];
+  const down=element=>element.onpointerdown({button:0,pointerId:7});
+  const up=element=>element.onclick({detail:1,pointerId:7});
+  const ignored=async()=>{
+    assert.equal(port.queue.length,0,'an earlier pointer gesture crossed a transition');
+    await a.tick();
+    assert.equal(a.c.Module._wb_gated(0),0);
+    assert.equal(enter.disabled,false);
+  };
+  await a.keys('2\n\n4\n5\n');
+  assert.equal(a.page(),BATTLE);
+  down(enter);
+  await a.keys('2');
+  up(enter);await ignored(); // A different move is selected.
+  down(enter);await a.keys('k');
+  up(enter);assert.equal(port.queue.length,0,'a click on Enter became Leave');
+  await a.keys('k');
+  down(enter);await a.keys('1\n');
+  assert.ok(enter.disabled && port.buttons[49].disabled && port.buttons[107].disabled);
+  await a.tick(1700);up(enter);await ignored();
+  await a.keys('1\n');await a.tick(1555);
+  down(enter);down(port.canvas);
+  await a.tick(200);
+  up(enter);await ignored();
+  port.canvas.clientWidth=240;port.canvas.clientHeight=135;
+  port.canvas.onclick({detail:1,pointerId:7,offsetX:30,offsetY:109});
+  assert.equal(port.queue.length,0,'stale canvas tap');
+  down(enter);await a.hide(true);await a.hide(false);up(enter);await ignored();
+  down(enter);enter.onpointercancel();up(enter);await ignored();
+  // Keyboard/assistive activation does not have a pointerdown event.
+  port.buttons[51].onclick({detail:0});await a.tick();
+  assert.equal(port.selected,2);
+  enter.onclick({detail:0});await a.tick();
+  assert.equal(enter.disabled,true,'fresh activation should still resolve Burst');
+}
+
+async function refreshTitle(){
+  const store=origin(), a=await tab(store), empty=await tab(store);
+  await a.keys('\n4\n');
+  const old=await tab(store);
+  await catchFirst(a);await a.keys('\nk4\n');
+  const durable=new Map(store.records), writes=store.writes;
+  const fresh=await tab(store);
+  await fresh.keys('\nk');
+  for(const b of [old,empty]){
+    assert.equal(await b.keys('\n'),WORLD);
+    assert.equal(await b.keys('k'),11);
+    assert.deepEqual(b.ports[0].image.data,fresh.ports[0].image.data,
+      'Continue from an idle title must reflect the saved team and steps');
+    await b.keys('kd');await b.tick(300);
+    assert.equal(b.page(),WORLD,'stale tab replayed first catch');
+  }
+  assert.deepEqual(store.records,durable);
+  assert.equal(store.writes,writes);
+  const snapshot=await tab(store);
+  store.records.delete('wildband.trail0a');
+  assert.equal(await snapshot.keys('\np'),WARNING,'the in-memory catch should still be restorable');
+  await snapshot.keys('\n');
+  assert.equal(record(store,'0a')[13],1);
+  const backup=origin(), first=await tab(backup);
+  await first.keys('\n4\n');
+  for(const k of ['0a','0b']){
+    backup.records.set('wildband.journey'+k,versioned(record(backup,k),3));
+    backup.records.set('wildband.trail'+k,'damaged');
+  }
+  const fallback=await tab(backup);
+  await fallback.keys('\n');
+  const header=fallback.status();
+  await fallback.hide(true);await fallback.hide(false);
+  assert.equal(backup.writes,2,'viewing older saves must not import them');
+  await fallback.keys('p');
+  assert.notDeepEqual(fallback.status(),header,'older-save badge should clear after import');
+  assert.equal(backup.writes,4);
+  for(const k of ['0a','0b'])assert.equal(record(backup,k)[2],4);
+}
+
+async function suspendedDuel(hidden) {
+  const a=await tab(origin(),192);
+  a.c.showBoth(true);
+  const both=page=>assert.deepEqual([a.page(),a.page(1)],[page,page]);
+  const wait=async frames=>{for(let n=0;n<frames;n++)await a.tick()};
+  const pair=async(left,right=left)=>{
+    a.tap(left.charCodeAt(0),0);
+    a.tap(right.charCodeAt(0),1);
+    await a.tick();
+  };
+  await pair('3','4');await pair('\n');
+  await pair('2','3');await pair('\n');
+  await pair('6','5');await pair('\n');
+  await wait(30);await pair('\n');await wait(32);
+  both(BATTLE);
+  const enter=a.ports[0].buttons[10];
+  a.tap(10,0);await wait(5);
+  assert.ok(enter.disabled && a.ports[0].buttons[52].disabled,'move locked');
+  assert.ok(!a.ports[0].buttons[107].disabled && !a.ports[0].buttons[105].disabled);
+  enter.onpointerdown({button:0,pointerId:2});
+  a.tap(10,1);await wait(78);
+  assert.equal(enter.disabled,false);
+  enter.onclick({detail:1,pointerId:2});await a.tick();
+  assert.equal(enter.disabled,false,'a pointer held during move lock committed on the next turn');
+  for(let round=2;round<=9;round++){
+    await pair('1');await pair('\n');await wait(78);
+  }
+  // Suspend with the last receipt still in flight. Applying the elapsed
+  // wall time to either board used to split the result and error screens.
+  await pair('1');
+  a.tap(10,1);await wait(6);
+  a.tap(10,0);await wait(6);
+  if(hidden){await a.hide(true);await a.hide(false)}
+  await a.tick(21000);
+  await wait(65);
+  both(RESULT);
+
+  // Idle in the rematch lobby longer than its timeout, dropping stale Back.
+  await pair('\n');
+  both(LOBBY);
+  a.tap(107,0);
+  if(hidden){
+    await a.hide(true);
+    await a.tick(61000);
+    await a.hide(false);
+  }
+  await a.tick(61000);
+  await wait(30);
+  both(LOBBY);
+  await pair('\n');await wait(32);
+  both(BATTLE);
+}
+
+async function competingTabs() {
+  const store=origin(), a=await tab(store), empty=await tab(store);
+  await empty.keys('\n5');
+  await a.keys('\n4\n');
+  const starter=new Map(store.records);
+  await empty.keys('\n');
+  assert.deepEqual(store.records,starter,'another starter replaced the first');
+  const b=await tab(store), clean=await tab(store);
+  await b.keys('\n');
+  await clean.keys('\n');
+  await catchFirst(a);
+  assert.deepEqual([...record(store,'0a').subarray(12,18)],[0,1,0,2,0,0]);
+  const caught=new Map(store.records);
+  await b.keys('a');
+  await b.hide(true);
+  assert.deepEqual(store.records,caught,'hide overwrote the catch');
+  await b.hide(false);
+  await b.keys('a');
+  b.c.window.pagehide();
+  await settle();
+  assert.deepEqual(store.records,caught,'pagehide overwrote the backup');
+  b.c.window.pageshow();
+  await b.keys('p');
+  assert.deepEqual(store.records,caught,'manual save overwrote the catch');
+  assert.equal(await clean.keys('k4\n'),WARNING,'clean stale Save & exit reported success');
+  assert.deepEqual(store.records,caught);
+  assert.equal(await a.keys('i'),PACK);
+  await a.keys('kp');
+  assert.deepEqual(store.records,caught);
+  assert.equal(store.writes,3);
+  const resumed=await tab(store,3);
+  await resumed.keys('\nd');
+  assert.equal(await resumed.tick(300),WORLD,'lost post-catch protection');
+}
+
+async function lifecycle() {
+  const store=origin(), a=await tab(store);
+  await a.keys('\n4\nd');
+  const normal=a.status();
+  store.busy.add('wildband.journey0');
+  await a.hide(true);
+  await a.hide(false);
+  await a.tick();
+  assert.ok(!normal.equals(a.status()),'skipped save needs a warning after restore');
+  assert.equal(store.writes,2);
+  assert.ok(a.c.Module._wb_dirty(0));
+  assert.equal(a.c.Module._wb_save(0),0,'unguarded checkpoint');
+  a.c.showBoth(true);
+  for(const key of [10,54,10]){a.tap(key,1);await a.tick()}
+  assert.equal(a.page(1),WORLD);
+  assert.equal(record(store,'1a')[11],5);
+  assert.equal(record(store)[11],3);
+  store.busy.clear();
+  a.control.delay=true;
+  await a.hide(true);
+  await a.hide(false);
+  a.control.release();
+  await settle();
+  assert.equal(store.writes,4,'late lifecycle callback wrote after restore');
+  a.control.delay=false;
+  await a.hide(true);
+  await a.hide(false);
+  await a.tick();
+  assert.ok(normal.equals(a.status()),'successful save must clear the warning');
+  assert.equal(record(store,'0a').readUInt32LE(24),1);
+  const resumed=await tab(store);
+  await resumed.keys('\nd');
+  assert.equal(await resumed.tick(300),WILD,'lost first encounter on reload');
+
+  const offline=await tab(store,1,false);
+  await offline.keys('\nap');
+  const blocked=await tab(store);
+  blocked.control.reject=true;
+  await blocked.keys('\nap');
+  assert.equal(store.writes,5,'Web Locks unavailable or denied');
+}
+
+async function manualSave() {
+  for(const command of ['p','k3\n','k4\n']){
+    const store=origin(), a=await tab(store);
+    await a.keys('\n4\n');
+    store.records.clear();
+    assert.equal(await a.keys(command),WARNING,'missing save needs confirmation');
+    assert.equal(store.records.size,0);
+    // Save & exit offers unsaved exit or a return to the menu to restore.
+    if(command==='k4\n')assert.equal(await a.keys('k3\n'),WARNING);
+    await a.keys('\n');
+    assert.equal(record(store)[11],3);
+  }
+  for(const fault of ['unreadable','unwritable']){
+    const store=origin(), a=await tab(store);
+    await a.keys('\n4\na');
+    a.control[fault]=true;
+    assert.equal(await a.keys('k4\n'),WARNING,'failed Save & exit returned to title');
+    assert.equal(store.writes,2);
+    assert.ok(a.c.Module._wb_dirty(0));
+    a.control[fault]=false;
+    assert.equal(await a.keys('k\n'),HOME);
+    assert.equal(store.writes,3);
+  }
+  const store=origin(), a=await tab(store);
+  await a.keys('\n4\na');
+  a.control.unwritable=true;
+  assert.equal(await a.keys('k4\n'),WARNING);
+  assert.equal(await a.keys('\n'),HOME);
+  a.control.unwritable=false;
+  a.c.window.pagehide();
+  await settle();
+  assert.equal(store.writes,2,'pagehide saved after leaving unsaved');
+  a.c.window.pageshow();
+  assert.equal(await a.keys('\np'),WORLD);
+  assert.equal(store.writes,3,'Continue should re-enable saves');
+}
+
+async function confirmationControls() {
+  const store=origin(), a=await tab(store);
+  const text=()=>vm.runInContext('tip.innerHTML',a.c);
+  const buttons=a.ports[0].buttons;
+  await a.keys('\n\ndd');
+  assert.equal(await a.tick(250),WILD);
+  for(let n=0;n<3;n++){
+    await a.keys('1\n');
+    await a.tick(1100);
+  }
+  for(let n=0;n<2;n++){
+    assert.equal(buttons[107].textContent,'Run');
+    a.tap(107);await a.tick();
+    assert.equal(buttons[107].textContent,'Stay');
+    assert.equal(buttons[10].textContent,'Flee');
+    assert.match(text(),/Enter flees/);
+    for(const k of [49,50,51,52,105,116])assert.ok(buttons[k].disabled);
+    if(!n){a.tap(107);await a.tick()}
+  }
+  a.tap(10);assert.equal(await a.tick(),WORLD);
+  assert.equal(record(store,'0a')[13],0,'flee did not catch Sunchime');
+  assert.equal(buttons[10].textContent,'Enter');
+  const b=await tab(origin());
+  await b.keys('2\n\n4\n5\n');
+  assert.equal(b.page(),BATTLE);
+  assert.equal(await b.keys('i'),BATTLE);
+  assert.equal(b.ports[0].buttons[10].textContent,'Return');
+  b.tap(10);await b.tick();
+  assert.equal(b.ports[0].buttons[10].textContent,'Enter');
+  await b.keys('k');
+  assert.equal(b.ports[0].buttons[10].textContent,'Leave');
+  assert.equal(b.ports[0].buttons[107].textContent,'Stay');
+  b.tap(107);await b.tick();
+  assert.equal(b.ports[0].buttons[49].disabled,false);
+  await b.keys('k\n');
+  assert.equal(b.page(),HOME);
+}
+
+async function repeatFocus(){
+  for(const key of ['ArrowLeft','a']){
+    const store=origin(), a=await tab(store);
+    a.c.showBoth(true);
+    for(const i of [1,0])for(let n=0;n<2;n++){a.tap(10,i);await a.tick()}
+    const event=repeat=>a.c.document.keydown({key,repeat,preventDefault(){},target:{matches:()=>false}});
+    event(false);await a.tick(175);
+    event(true);await a.tick(175);
+    a.ports[1].unit.onpointerdown();
+    for(let n=0;n<3;n++){event(true);await a.tick(175)}
+    a.ports[0].unit.onpointerdown();
+    event(true);await a.tick(175);
+    a.c.document.keyup({key});
+    for(const i of [0,1]){a.tap(105,i);await a.tick()}
+    assert.equal(record(store,'0a').readUInt32LE(24),2,'repeats must stop on focus switch');
+    assert.equal(record(store,'1a').readUInt32LE(24),0,'cross-player repeat');
+    event(false);await a.tick(175);
+    event(true);await a.tick(175);
+    a.c.window.blur();
+    event(true);await a.tick(175);
+    a.c.document.keyup({key});
+    a.tap(105,1);await a.tick();
+    assert.equal(record(store,'1a').readUInt32LE(24),2,'fresh holds work until window blur');
+  }
+}
+
+async function recoveryTabs(){
+  for(const damaged of [false,true]){
+    const store=origin(), a=await tab(store);
+    await a.keys('\n\n');
+    await catchFirst(a);
+    await a.keys('\n');
+    const key='wildband.trail0a';
+    if(damaged)store.records.set(key,'broken');
+    else store.records.delete(key);
+    assert.equal(await a.keys('p'),WARNING);
+    const b=await tab(store);
+    assert.equal(await b.keys('\n'),WORLD);
+    const writes=store.writes;
+    assert.equal(b.c.Module._wb_dirty(0),0);
+    await b.hide(true);
+    b.c.window.pagehide();await settle();
+    assert.equal(store.writes,writes,'passive Continue replaced a pending recovery');
+    assert.equal(await a.keys('\n'),WORLD);
+    assert.equal(record(store,'0a')[13],1);
+    const saved=new Map(store.records);
+    await b.hide(false);await b.keys('ap');
+    assert.deepEqual(store.records,saved,'stale tab overwrote recovered catch');
+  }
+  const store=origin(), a=await tab(store);
+  a.control.failedKey='wildband.trail0b';
+  await a.keys('\n\n');
+  assert.equal(store.records.size,1);
+  assert.equal(a.c.Module._wb_dirty(0),0);
+  assert.equal(await a.keys('k4\n'),WARNING);
+  assert.equal(await a.keys('\n'),HOME);
+  const b=await tab(store);
+  assert.equal(await b.keys('\n'),WORLD);
+  assert.equal(b.c.Module._wb_dirty(0),0);
+  await b.keys('p');
+  assert.equal(record(store,'0b')[11],3);
+}
+
+async function tips() {
+  const store=origin(), a=await tab(store);
+  const text=()=>vm.runInContext('tip.innerHTML',a.c);
+  for(const key of '1234'){
+    assert.equal(await a.keys(key),HOME);
+    assert.match(text(),/1 then Enter for the story/);
+  }
+  assert.equal(await a.keys('2\nk'),HOME);
+  assert.match(text(),/1 then Enter for the story/);
+  assert.equal(await a.keys('1\n'),STARTER);
+  for(const key of '123456'){
+    assert.equal(await a.keys(key),STARTER);
+    assert.match(text(),/4 then Enter for Bramble/);
+  }
+  assert.equal(await a.keys('5\n'),WORLD);
+  assert.equal(record(store)[11],4);
+}
+
+function versioned(record, version) {
+  const data=Buffer.from(record);
+  data[2]=version;
+  let sum=0xffffffff;
+  for(const byte of data.subarray(0,28)){
+    sum^=byte;
+    for(let n=0;n<8;n++)sum=(sum>>>1)^((sum&1)?0xedb88320:0);
+  }
+  data.writeUInt32LE(~sum>>>0,28);
+  return data.toString('hex');
+}
+
+async function upgrade() {
+  const example=origin(), first=await tab(example);
+  await first.keys('\n4\n');
+  assert.equal(example.writes,2);
+  for(const key of ['0a','0b']){
+    const store=origin();
+    const legacy='wildband.journey'+key;
+    const before=versioned(record(example),3);
+    store.records.set(legacy,before);
+    const a=await tab(store);
+    assert.equal(await a.keys('\np'),WORLD);
+    assert.equal(store.records.get(legacy),before);
+    for(const slot of ['0a','0b'])assert.equal(record(store,slot)[2],4);
+    await a.keys('dp');
+    const latest='wildband.trail'+key;
+    store.records.delete(latest);
+    const b=await tab(store);
+    assert.equal(await b.keys('\n'),WORLD);
+    assert.equal(b.c.Module._wb_dirty(0),0,'recovery alone must not queue an autosave');
+    await b.keys('p');
+    assert.equal(record(store,key)[2],4);
+    assert.equal(store.records.get(legacy),before);
+    // An intact newer record is never a repair target, even with an old tab.
+    store.records.set(latest,versioned(record(store,key),5));
+    const snapshot=new Map(store.records);
+    await b.keys('ap');
+    const c=await tab(store);
+    assert.equal(await c.keys('\n'),WARNING);
+    assert.equal(await c.keys('\n'),HOME);
+    assert.equal(await c.keys('\nk'),HOME);
+    assert.deepEqual(store.records,snapshot);
+  }
+}
+
+(async()=>{
+  await pointerTransitions();
+  await refreshTitle();
+  await confirmationControls();
+  await repeatFocus();
+  await recoveryTabs();
+  await tips();
+  await upgrade();
+  await inputs();
+  await dawnChorus();
+  await suspendedDuel(true);
+  await suspendedDuel(false);
+  await competingTabs();
+  await lifecycle();
+  await manualSave();
+  console.log('Offline browser tests passed: first catch, Pico, map, puzzles, touch, suspended duels, saves, competing tabs and recovery.');
+})().catch(error=>{console.error(error);process.exitCode=1});

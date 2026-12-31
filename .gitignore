@@ -1,0 +1,35 @@
+# PlatformIO and local test builds
+/.pio/
+/.build/
+/.cache/
+/compile_commands.json
+*.dSYM/
+
+# Python tooling and local configuration
+/.venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+
+# Editors and OS metadata
+/.vscode/
+/.idea/
+.DS_Store
+._*
+*.swp
+*~
+
+# Keep only the downloads and preview linked from the current README.
+# Update the versioned filenames here when publishing a new build.
+/dist/*
+!/dist/Play-Wildband.html
+!/dist/preview.png
+!/dist/SHA256SUMS
+!/dist/Wildband-0.3.3-M5Launcher.bin
+!/dist/Wildband-0.3.3-standalone.bin
+/output/*
+!/output/pdf/
+/output/pdf/*
+!/output/pdf/Wildband-0.3.3-Playtest.pdf

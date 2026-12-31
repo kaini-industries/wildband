@@ -1,0 +1,85 @@
+// Run the production game, framebuffer and wire protocol on two local boards.
+// Only the hardware changes. The peers have separate inbound queues and clocks.
+#include "game.h"
+#include <cardgfx_hal.h>
+#include <cstring>
+#include <cstdlib>
+
+namespace CardGFX::HAL {
+void pushRegion(int16_t,int16_t,uint16_t,uint16_t,const uint16_t*) {}
+}
+
+namespace {
+struct LocalBoard final : wb::Device {
+    struct Packet { uint8_t len, bytes[64]; } inbox[4]{};
+    int head=0, count=0;
+    uint8_t mac[6]={2,0,0,0,0,0};
+    LocalBoard* other=nullptr;
+    bool openNow=false;
+    bool open() override { head=count=0; openNow=true; return true; }
+    void close() override { openNow=false; }
+    bool addPeer(const uint8_t* peer) override { return std::memcmp(other->mac, peer, 6)==0; }
+    bool broadcast(const uint8_t* data,uint8_t len) override { return send(data,len); }
+    bool send(const uint8_t* data,uint8_t len) override {
+        if (len>64 || !openNow) return false;
+        if (!other->openNow || other->count==4) return true;
+        Packet& p=other->inbox[(other->head+other->count++)%4];
+        p.len=len;
+        std::memcpy(p.bytes,data,len);
+        return true;
+    }
+    uint8_t receive(uint8_t* data,uint8_t cap,uint8_t* sender) override {
+        if (!count || !openNow) return 0;
+        auto& p=inbox[head];
+        head=(head+1)%4;
+        --count;
+        if (cap<p.len) return 0;
+        std::memcpy(sender,other->mac,6);
+        std::memcpy(data,p.bytes,p.len);
+        return p.len;
+    }
+};
+LocalBoard boards[2];
+CardGFX::Canvas screens[2];
+wb::Game* games[2]{};
+}
+
+extern "C" {
+void wb_init(uint32_t seed) {
+    for (int i=0;i<2;++i) {
+        if (games[i]) continue;
+        boards[i].mac[5]=i+1;
+        boards[i].other=&boards[1-i];
+        if (!screens[i].create(240,135)) std::abort();
+        games[i]=new wb::Game(boards[i],seed+i, i);
+    }
+}
+int wb_save(int i) { return games[i&1]->checkpoint(); }
+int wb_dirty(int i) { return games[i&1]->dirty(); }
+void wb_skipped(int i) { games[i&1]->saveSkipped(); }
+int wb_gated(int i) { return games[i&1]->inputGated(); }
+int wb_page(int i) { return int(games[i&1]->page()); }
+int wb_overlay(int i) { return int(games[i&1]->overlay()); }
+int wb_selected(int i) { return games[i&1]->selected(); }
+// Control availability for the currently displayed frame (see play.html).
+int wb_waiting(int i) {
+    const auto& game = *games[i&1];
+    if (game.animating()) return 3;
+    if (game.page() == wb::Page::Battle) {
+        if (game.link().locked() || game.link().interrupted()) return 2;
+        if (game.link().starting()) return 1;
+    }
+    return game.resultPending() ? 1 : 0;
+}
+int wb_lamps(int i) { return games[i&1]->lamps(); }
+int wb_assist(int i) { return games[i&1]->canAssist(); }
+int wb_swap(int i) { return games[i&1]->canSwap(); }
+uint16_t* wb_frame(int i,uint32_t now,int key) {
+    i&=1;
+    auto& game=*games[i];
+    game.tick(now);
+    if (key) game.key(key);
+    game.draw(screens[i]);
+    return screens[i].buffer();
+}
+}
