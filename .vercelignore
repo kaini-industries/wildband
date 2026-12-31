@@ -12,3 +12,5 @@ __pycache__/
 *.zip
 .env*
 .DS_Store
+node_modules/
+.impeccable.md

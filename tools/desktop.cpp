@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdlib>
 #if defined(__EMSCRIPTEN__)
+#include "online.h"
 #include <emscripten.h>
 #include "screen_text.h"
 #include "story.h"
@@ -51,6 +52,7 @@ CardGFX::Canvas screens[2];
 wb::Game* games[2]{};
 #if defined(__EMSCRIPTEN__)
 wb::SaveRevision transfer;
+uint8_t snapshot[wb::SnapshotBytes];
 #endif
 }
 
@@ -205,6 +207,7 @@ const char* wb::Game::browserPageStatus() const {
     static char line[512];
     if (overlay_ == Overlay::Flee) return "Flee this encounter?";
     if (overlay_ == Overlay::Quit) {
+        if (mode_ == Online) return "Leave this battle? Enter closes the room for both players. K to stay.";
         const char* warning = browserTrailAction();
         if (!*warning) return "Leave this battle?";
         std::snprintf(line,sizeof line,"Leave this battle? %s Enter leaves. Press K to stay.",warning);
@@ -239,6 +242,8 @@ const char* wb::Game::browserPageStatus() const {
     case Page::Team:
         if (pickingReserve_)
             std::snprintf(line,sizeof line,"Choose reserve. Lead %s",species(ours_.lead).name);
+        else if (mode_ == Online)
+            std::snprintf(line,sizeof line,"Choose lead. Online %s",side_ ? "guest" : "host");
         else
             std::snprintf(line,sizeof line,"Choose lead. %s",
                           mode_==Cpu ? screen::ranks[int(skill_)] : mode_==Host ? "Host" : "Join");
@@ -250,6 +255,12 @@ const char* wb::Game::browserPageStatus() const {
         return line;
     }
     case Page::Lobby: {
+        if (mode_ == Online) {
+            std::snprintf(line,sizeof line,"Online %s. Team ready. Lead %s, reserve %s. "
+                          "Waiting for your rival. K to leave the room.",
+                          side_ ? "guest" : "host",species(ours_.lead).name,species(ours_.reserve).name);
+            return line;
+        }
         const auto phase = link_.phase();
         const bool confirm = phase == Phase::Confirm;
         if (!confirm && phase != Phase::Waiting && !link_.starting())
@@ -267,7 +278,7 @@ const char* wb::Game::browserPageStatus() const {
     case Page::Battle: {
         if (animation_) return "Resolving moves";
         if (radioUp_ && link_.interrupted()) return "Link interrupted";
-        if (radioUp_ && link_.locked()) return "Move locked. Waiting for rival";
+        if (moveLocked()) return "Move locked. Waiting for rival";
         const auto& us = state_.team[side_];
         const auto& foe = state_.team[1-side_];
         const int sky = int(weather(state_));
@@ -281,24 +292,28 @@ const char* wb::Game::browserPageStatus() const {
     }
     case Page::Prize: case Page::Result: {
         const auto hp = [](const Team& t){ return t.hp[0]+t.hp[1]; };
-        const int host = hp(state_.team[0]), guest = hp(state_.team[1]);
+        const int scores[] = {hp(state_.team[0]),hp(state_.team[1])};
         const bool paired = mode_ == Host || mode_ == Join;
         const bool pending = resultPending();
         const char* outcome = pending ? "Checking result" : state_.result == Result::Draw ? "Draw" :
                               (state_.result == Result::HostWin) == (side_ == 0) ? "Victory" : "Defeat";
         if (paired)
             std::snprintf(line,sizeof line,"%s. Host %d HP%s. Guest %d HP%s.",outcome,
-                          host,side_ == 0 ? " (you)" : "",guest,side_ == 1 ? " (you)" : "");
+                          scores[0],side_ == 0 ? " (you)" : "",scores[1],side_ == 1 ? " (you)" : "");
         else
-            std::snprintf(line,sizeof line,"%s. You %d HP. Rival %d HP.",outcome,host,guest);
+            std::snprintf(line,sizeof line,"%s. You %d HP. Rival %d HP.",outcome,scores[side_],scores[1-side_]);
         const auto used = std::strlen(line);
         if (pending)
             std::snprintf(line+used,sizeof line-used," %s. Back to leave without confirmation.",
                           link_.interrupted() ? "Link interrupted" : "Waiting for rival");
-        else
+        else {
+            const char* prompt = paired ? " Compare scores. Replay if scores differ or are missing." : "";
+            if (mode_ == Online)
+                prompt = onlineLocked_ ? " Waiting for a rematch. K to leave the room."
+                                       : " Enter requests a rematch with the same teams. K to leave the room.";
             std::snprintf(line+used,sizeof line-used," Turn %d. %s.%s",state_.turn-1,
-                          host && guest ? "HP decision" : "Knockout",
-                          paired ? " Compare scores. Replay if scores differ or are missing." : "");
+                          scores[0] && scores[1] ? "HP decision" : "Knockout",prompt);
+        }
         return line;
     }
     case Page::Error: return problem_;
@@ -441,6 +456,20 @@ EMSCRIPTEN_KEEPALIVE int wb_reload_save(int i) { return games[i&1]->reloadJourne
 EMSCRIPTEN_KEEPALIVE int wb_import(int i, int mode) {
     return int(games[i&1]->importJourney(transfer, mode == 1 || mode == 2, mode == 2));
 }
+EMSCRIPTEN_KEEPALIVE int wb_online_begin(int side) { return games[0]->onlineBegin(side); }
+EMSCRIPTEN_KEEPALIVE void wb_online_end() { games[0]->onlineEnd(); }
+EMSCRIPTEN_KEEPALIVE int wb_online_event() { return int(games[0]->takeOnlineEvent()); }
+EMSCRIPTEN_KEEPALIVE int wb_online_value() { return games[0]->onlineValue(); }
+EMSCRIPTEN_KEEPALIVE int wb_online_ready(int lead, int reserve) {
+    if (lead < 0 || lead >= wb::Count || reserve < 0 || reserve >= wb::Count) return false;
+    return games[0]->onlineReady({uint8_t(lead), uint8_t(reserve)});
+}
+EMSCRIPTEN_KEEPALIVE uint8_t* wb_online_data() { return snapshot; }
+EMSCRIPTEN_KEEPALIVE int wb_online_sync(int match, int hostMove, int guestMove, int locked) {
+    wb::State s;
+    return wb::readSnapshot(s, snapshot) &&
+           games[0]->onlineSync(match, s, hostMove, guestMove, locked != 0);
+}
 #endif
 void wb_skipped(int i) { games[i&1]->saveSkipped(); }
 int wb_gated(int i) { return games[i&1]->inputGated(); }
@@ -451,8 +480,11 @@ int wb_selected(int i) { return games[i&1]->selected(); }
 int wb_waiting(int i) {
     const auto& game = *games[i&1];
     if (game.animating()) return 3;
+#if defined(__EMSCRIPTEN__)
+    if (game.onlineWaiting()) return 1;
+#endif
     if (game.page() == wb::Page::Battle) {
-        if (game.link().locked() || game.link().interrupted()) return 2;
+        if (game.moveLocked()) return 2;
         if (game.link().starting()) return 1;
     }
     return game.resultPending() ? 1 : 0;

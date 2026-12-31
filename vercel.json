@@ -1,8 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "",
-  "buildCommand": "node tools/site.cjs",
+  "installCommand": "npm ci --omit=dev --ignore-scripts",
+  "buildCommand": "node tools/site.cjs --vercel",
+  "regions": ["iad1"],
+  "functions": {
+    "api/online.js": {
+      "maxDuration": 300,
+      "includeFiles": "{server/**,src/battle.cpp,src/battle.h,src/online.h,tools/rules.py}"
+    }
+  },
   "outputDirectory": "public",
   "headers": [
     {

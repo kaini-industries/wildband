@@ -1,16 +1,26 @@
-# Wildband 0.3.3 · Solo and two-board playtest
+# Wildband 0.4.0 · Online, solo and two-board playtest
 
-**Playing solo?** Use [section 4](#4-the-dawn-chorus) with a known empty test board or a fresh browser save slot. For sections 1–3, label two M5Stack Cardputer ADV boards A and B. Set them beside a stopwatch. Keep other Wildband hosts off. **Use 0.3.3 on both boards.**
+**Playing solo?** Use [section 4](#4-the-dawn-chorus) with a known empty test board or a fresh browser save slot. For sections 1–3, label two M5Stack Cardputer ADV boards A and B. Set them beside a stopwatch. Keep other Wildband hosts off. **Use 0.4.0 on both boards.**
 
-**Back up saves before upgrading.** Record the owner’s position, lead, collection, levels and XP. Wildband 0.3.3 shares v4 saves with 0.3.1 and 0.3.2. It imports v1–v3 adventures into a separate pair at the first save or autosave. Close old tabs first.
+**Back up saves before upgrading.** Record the owner’s position, lead, collection, levels and XP. Wildband 0.4.0 shares v4 saves with 0.3.1, 0.3.2 and 0.3.3. It imports v1–v3 adventures into a separate pair at the first save or autosave. Close old tabs first.
 
-**M5Launcher setup** · Read the [installation notes](README.md#installation). Copy `dist/Wildband-0.3.3-M5Launcher.bin` to microSD. On each board insert the card, press **Enter** at Launcher startup, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Avoid the standalone image, direct writes and flash erasure.
+**M5Launcher setup** · Read the [installation notes](README.md#installation). Copy `dist/Wildband-0.4.0-M5Launcher.bin` to microSD. On each board insert the card, press **Enter** at Launcher startup, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Avoid the standalone image, direct writes and flash erasure.
+
+## Online browser duel
+
+Use the [online server](README.md#run-wildband-online) with two browsers. Keep your existing adventure slots intact.
+
+- [ ] Choose **Online → Create room** in the first browser. Open the invitation link in the second browser and confirm **Join room**. Check that a third browser cannot join. The host and guest see the same code.
+- [ ] Pick Bramble and Puddle on the host and Mistfin and Whistle on the guest. Use the [nine-turn sequence](#play-nine-turns) below. Each player sees their own team on the left. Reload the host tab after locking the first move. Check that the move remains locked when the tab resumes.
+- [ ] Confirm **Victory** for the host, **Defeat** for the guest and final totals of 12 and 0. Press **Rematch** on one side. Play must wait until the other agrees, then reset to turn 1 with the same teams and different weather.
+- [ ] Leave the room and create another. Join by entering the new code. Drop the connection briefly during play, then reconnect. Check that HP and choices match. Leave and verify that both players can resume their local saves.
+- [ ] On the hosted site check **+ Second player** and the local Host and Join options. Open the downloaded HTML without a connection and check solo play and same-screen duels.
 
 ## 1. Controls and first duel
 
 Note **Continue** or **New story** at each title. Never replace or repair a save during testing.
 
-- [ ] Check colors, orientation and legibility. Press **I** for Help and verify **0.3.3** on both boards. Return with **K**. Optional serial logs at **115200 baud** should show `Wildband 0.3.3 ready`.
+- [ ] Check colors, orientation and legibility. Press **I** for Help and verify **0.4.0** on both boards. Return with **K**. Optional serial logs at **115200 baud** should show `Wildband 0.4.0 ready`.
 - [ ] Highlight **2 CPU duel**. Hold **Enter** for one second. Stop at the rival picker. Release between presses. **Numbers highlight. Enter confirms.** Confirm each choice unless a step calls for highlighting only.
 - [ ] Select **1 Rookie**. Use WASD and the printed arrows to inspect all six portraits. Pick **4 Bramble**, try **4** again as reserve (rejected), then pick **5 Puddle**. Try **3 Burst** without charge. Turn 1 stays open. Use **1 Strike** to finish the duel, then **K** to return home.
 
@@ -106,7 +116,7 @@ Use one **known empty** test board or a fresh browser slot with saving enabled. 
 
 ### Catch a partner and reload
 
-- [ ] Press **I** at the title. Check **0.3.3** and press **K** to return. Select **1 New story**, then **4 Bramble**. This creates a save. Open **M Map**. Expect **0/8** signals. **6 Fly to flag** should be locked. Press **K** to return.
+- [ ] Press **I** at the title. Check **0.4.0** and press **K** to return. Select **1 New story**, then **4 Bramble**. This creates a save. Open **M Map**. Expect **0/8** signals. **6 Fly to flag** should be locked. Press **K** to return.
 - [ ] On the Cardputer, hold the printed **.** key until the tower stops you after seven steps. In the browser, tap **S** seven times across the bridge. Check that the ranger’s face stays visible behind the flashing relay mast. Another **S** should stop at the tower. Tap **W** seven times to return to camp.
 - [ ] Tap **D** twice. Expect Sunchime. Highlight **3 Burst** with empty charge and verify the hint explains the cost. Use **1 Strike** three times to reach 5/20 HP. **4 Catch** should highlight at 100%. Press **K**. Check **Enter Flee** and **K Stay** replace the moves. Press **K** again to stay. Confirm Catch for +8 XP and Bramble level 2. Press **T** to verify 22 HP and two creatures caught.
 - [ ] Choose **2 Sunchime** as lead. Press **P** on the trail. Wait for **Progress saved.** Photograph the location. Use **K**, then **4 Save & exit**. At the title, power cycle, choose **1 Continue** and verify the location and Sunchime lead. Press **T**, then **4 without Enter**. Expect 2/6 caught and Bramble at level 2 with 0/11 XP. Confirm to put Bramble back in front.

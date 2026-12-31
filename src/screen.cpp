@@ -202,6 +202,9 @@ void Game::team(Canvas& c) const {
     if(pack) std::snprintf(text,sizeof(text),"%d/6 CAUGHT",caught(trip_));
     else if(pick) std::snprintf(text,sizeof(text),"Any starter can win!");
     else if(pickingReserve_) std::snprintf(text,sizeof(text),"Lead  %s",species(ours_.lead).name);
+#if defined(__EMSCRIPTEN__)
+    else if(mode_==Online) std::snprintf(text,sizeof(text),"ONLINE  %s",side_?"Guest":"Host");
+#endif
     else std::snprintf(text,sizeof(text),"%s",mode_==Cpu?ranks[int(skill_)]:mode_==Host?"Host":"Join");
     const auto& who=species(cursor_);
     const int tone=int(who.affinity);
@@ -250,12 +253,21 @@ void Game::team(Canvas& c) const {
 }
 
 void Game::lobby(Canvas& c) const {
-    header(c,mode_==Host?"HOST BATTLE":"JOIN BATTLE","ESP-NOW");
     auto p=link_.phase();
     bool confirm=p==Phase::Confirm, waiting=p==Phase::Waiting || link_.starting();
     valley(c,17,Weather::Gale,now_);
     creature(c,ours_.lead,23,18,true,(now_/410)%2);
     creature(c,ours_.reserve,170,18,false,(now_/410+1)%2);
+#if defined(__EMSCRIPTEN__)
+    if(mode_==Online) {
+        header(c,"ONLINE BATTLE",side_?"Guest":"Host");
+        center(c,120,76,"Team ready",mint,2);
+        center(c,120,101,"Waiting for your rival...");
+        foot(c,"K Leave room");
+        return;
+    }
+#endif
+    header(c,mode_==Host?"HOST BATTLE":"JOIN BATTLE","ESP-NOW");
     if(confirm || waiting) {
         center(c,120,75,link_.code(),gold,2);
         center(c,120,100,confirm?"Do both screens show this code?":
@@ -280,6 +292,9 @@ void Game::battle(Canvas& c) const {
     std::snprintf(line,sizeof(line),"%s %dT > %s",forecasts[sky],initial.turn%2?2:1,forecasts[(sky+1)%3]);
     center(c,118,3,line,light[sky]);
     const char* rival=mode_==Story?match_.name:mode_==Cpu?ranks[int(skill_)]:"LINK";
+#if defined(__EMSCRIPTEN__)
+    if(mode_==Online) rival="ONLINE";
+#endif
     right(c,236,3,rival,mode_==Cpu?paper:mint);
     valley(c,13,Weather(sky),now_);
     for(int col=0;col<2;++col) {
@@ -357,7 +372,7 @@ void Game::battle(Canvas& c) const {
         return;
     }
     if(overlay_!=Overlay::None) return;
-    if(radioUp_ && (link_.locked() || link_.interrupted())) {
+    if(moveLocked()) {
         center(c,120,91,link_.interrupted()?"Link interrupted":
                link_.sendingChoice()?"Sending move...":"Move locked",gold,2);
         center(c,120,110,link_.interrupted()?"Trying to reconnect...":
@@ -462,6 +477,13 @@ void Game::result(Canvas& c) const {
                   scores[0]&&scores[1]?"HP decision":"Knockout",wireless?"   Compare scores":"");
     center(c,120,95,info,ice);
     c.fillRect(4,106,232,15,gold);
+#if defined(__EMSCRIPTEN__)
+    if(mode_==Online) {
+        center(c,120,110,onlineLocked_?"Waiting for a rematch...":"ENTER Rematch",ink);
+        foot(c,"Same teams    K Leave room");
+        return;
+    }
+#endif
     center(c,120,110,wireless?"Replay if scores differ or are missing":"ENTER Rematch",ink);
     foot(c,wireless?"ENTER Pair again   T Team   K Menu":"T Change team    K Menu");
 }

@@ -50,6 +50,26 @@ function buildSite() {
       '#startup{margin:1em;text-align:center;text-wrap:balance;line-height:1.5}' +
       'body:has(#webActions) #startup{display:none}</style>'
   ];
+  // A plain static site can still be deployed without a room service.
+  // npm start uses the same origin. Split deployments set a public WSS URL.
+  const endpoint = process.env.WILDBAND_WS_URL || '';
+  let game = html;
+  if (endpoint || !process.argv.includes('--static')) {
+    if (endpoint) {
+      const url = new URL(endpoint);
+      if (url.protocol !== 'wss:' || url.username || url.password || url.search ||
+          url.hash || url.pathname !== '/online' || endpoint !== url.href)
+        throw Error('WILDBAND_WS_URL must be wss://your-host/online');
+    }
+    const socket = endpoint || (process.argv.includes('--vercel') ? '/api/online' : '');
+    tags.push(`<meta name="wildband-socket" content="${socket}">`);
+    const source = ext => fs.readFileSync('web/online.' + ext, 'utf8');
+    game = game.replace('</style>', () => '</style>\n<style>\n' + source('css') + '</style>');
+    game = game.replace('<div id="units">', () => source('html') + '<div id="units">')
+      .replace('</body>', () => '<script>\n' + source('js') + '</script>\n</body>')
+      .replace('<title>Wildband •', '<title>Wildband Online •')
+      .replace('Play Wildband solo or with a friend on one screen.', 'Duel a friend online or play together on one screen.');
+  }
   // A broken connection can strand the parser inside the stylesheet without
   // ever creating a body. Put a readable status and the installer first.
   // Keep serving install.js for returning clients with the previous HTML.
@@ -59,13 +79,14 @@ function buildSite() {
   if (!styles.test(html) || !html.includes(loading) ||
       !html.includes('id="webActions"') || /<\/script/i.test(installer))
     throw Error('Cannot embed offline installer');
-  assets['index.html'] = html
+  assets['index.html'] = game
     .replace(loading, loading + ' If the game doesn’t start, reload online.')
     .replace(styles, (_, css) => [
       ...tags, '</head>', '<body>',
       '<p id="startup" role="status">Loading Wildband… If it stalls, reconnect and reload this page.</p>',
       '<script>', installer, '</script>', css
     ].join('\n'));
+
   const worker = assets['sw.js'].toString();
   const key = digest(assets);
   // Pin both initial installation and later cache repairs to this exact build.

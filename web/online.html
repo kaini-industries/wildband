@@ -1,0 +1,36 @@
+<button id="online" type="button" aria-haspopup="dialog" hidden>
+  <svg width="19" height="18" viewBox="0 0 19 18" aria-hidden="true" fill="currentColor" shape-rendering="crispEdges">
+    <path d="M8 5h3v3H8zM9 9h1v2h1v2h1v2h1v2H6v-2h1v-2h1v-2h1zM5 3h2v2H5zM3 5h2v4H3zM5 9h2v2H5zM12 3h2v2h-2zM14 5h2v4h-2zM12 9h2v2h-2zM2 1h2v2H2zM0 3h2v8H0zM2 11h2v2H2zM15 1h2v2h-2zM17 3h2v8h-2zM15 11h2v2h-2z"/>
+  </svg>
+  Online
+</button>
+<dialog id="duel" aria-labelledby="duelTitle" aria-describedby="duelIntro">
+  <div class="duel-head">
+    <span>Wildband Online</span>
+    <button id="duelClose" type="button" aria-label="Close online menu">✕</button>
+  </div>
+  <h2 id="duelTitle">Duel a friend</h2>
+  <p id="duelIntro">Play from two browsers. All six creatures are available, and your story stays on this device.</p>
+  <button id="createRoom" type="button">Create room</button>
+  <form id="joinForm">
+    <label for="joinCode">Have a room code?</label>
+    <div>
+      <input id="joinCode" name="code" type="text" placeholder="ABCD EFGH" spellcheck="false"
+             autocapitalize="characters" autocomplete="off" maxlength="15" required aria-describedby="duelStatus">
+      <button id="joinRoom" type="submit">Join room</button>
+    </div>
+  </form>
+  <p id="duelStatus" role="status"></p>
+</dialog>
+<section id="room" aria-label="Private duel" hidden>
+  <div class="room-line">
+    <div class="room-info">
+      <span id="roomLabel"></span>
+      <strong id="roomCode" aria-label="Room code"></strong>
+    </div>
+    <button id="copyInvite" type="button">Copy invite link</button>
+    <button id="leaveRoom" type="button">Leave</button>
+  </div>
+  <input type="text" id="inviteLink" hidden readonly aria-label="Invitation link">
+  <div id="roomStatus" role="status"></div>
+</section>

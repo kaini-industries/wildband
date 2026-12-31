@@ -1,0 +1,21 @@
+{
+  "name": "wildband-online",
+  "version": "0.4.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "build": "node tools/site.cjs",
+    "start": "node tools/site.cjs && node server/index.cjs",
+    "test:online": "node tools/site.cjs && node test/online.cjs",
+    "test": "node test/rules.cjs && node test/rooms.cjs && node test/distributed.cjs && node test/browser.cjs && node test/save-transfer.cjs && node tools/site.cjs && node test/offline.cjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0"
+  }
+}

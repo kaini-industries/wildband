@@ -32,6 +32,12 @@ public:
     bool resultPending() const {
         return page_ == Page::Result && radioUp_ && !link_.resultConfirmed();
     }
+    bool moveLocked() const {
+#if defined(__EMSCRIPTEN__)
+        if (mode_ == Online) return onlineLocked_;
+#endif
+        return radioUp_ && (link_.locked() || link_.interrupted());
+    }
     bool animating() const { return animation_; }
     // Browser events queued before a transition belong to the old controls.
     bool inputGated() const { return gated_ || animation_ || approaching_; }
@@ -68,6 +74,19 @@ public:
     const char* browserPreview(int choice) const;
     const char* browserTrailAction() const;
     bool assisting() const { return assist_; }
+
+    // JS owns the room and its socket. It consumes at most one command per
+    // input frame and feeds authoritative snapshots back between frames.
+    enum class OnlineEvent : uint8_t { None, Team, Move, Rematch, Leave };
+    bool onlineBegin(int side);
+    bool onlineReady(Pair team);
+    bool onlineSync(int match, const State& next, int hostMove, int guestMove, bool locked);
+    void onlineEnd();
+    OnlineEvent takeOnlineEvent();
+    uint8_t onlineValue() const { return onlineValue_; }
+    bool onlineWaiting() const {
+        return mode_ == Online && (page_ == Page::Lobby || (page_ == Page::Result && onlineLocked_));
+    }
 #endif
 
 private:
@@ -79,7 +98,13 @@ private:
     Link link_;
     Page page_ = Page::Home;
     Overlay overlay_ = Overlay::None;
-    enum Mode : uint8_t { Cpu, Host, Join, Story } mode_ = Cpu;
+    enum Mode : uint8_t { Cpu, Host, Join, Story, Online } mode_ = Cpu;
+#if defined(__EMSCRIPTEN__)
+    int onlineMatch_ = 0;
+    bool onlineLocked_ = false, onlineTransition_ = false;
+    OnlineEvent onlineEvent_ = OnlineEvent::None;
+    uint8_t onlineValue_ = 0;
+#endif
     Skill skill_ = Skill::Rookie;
     uint8_t cursor_ = 0, guide_ = 0, side_ = 0;
     bool pickingReserve_ = false, radioUp_ = false, animation_ = false, gated_ = false;

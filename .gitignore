@@ -31,9 +31,12 @@ __pycache__/
 !/dist/Play-Wildband.html
 !/dist/preview.png
 !/dist/SHA256SUMS
-!/dist/Wildband-0.3.3-M5Launcher.bin
-!/dist/Wildband-0.3.3-standalone.bin
+!/dist/Wildband-0.4.0-M5Launcher.bin
+!/dist/Wildband-0.4.0-standalone.bin
 /output/*
 !/output/pdf/
 /output/pdf/*
 !/output/pdf/Wildband-0.3.3-Playtest.pdf
+
+# Online duel server
+/node_modules/

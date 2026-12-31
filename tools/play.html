@@ -226,6 +226,7 @@ main.expanded.dual{max-width:min(100%,calc(355.56dvh - 848px))}
 <script>
 const main=document.querySelector('main'), units=document.querySelector('#units'),
       toggle=document.querySelector('#toggle'), tip=document.querySelector('#tip');
+let online=null; // Only the hosted site adds the online controller.
 let active=0, dual=false, ready=false, paused=false, last=null, playTime=0;
 const sleepGap=2000;
 // Keep the overlay values aligned with wb::Overlay in game.h.
@@ -382,9 +383,11 @@ function showBoth(on){
     focusBoard(0);
   }
   // Keep the loading or recovery message until the first game frame.
+  online?.update();
   if(ready)hint();
 }
 function hint(){
+  if(online?.active){tip.textContent=online.hint();return}
   const overlay=ports[0].overlay;
   const encore=(ports[0].page===16 || overlay===QUIT) && Module.UTF8ToString(Module._wb_trail_action(0));
   const help={
@@ -415,7 +418,7 @@ function hint(){
 showBoth(false);
 toggle.onclick=e=>{if(e.detail)toggle.blur();showBoth(!dual)};
 function press(i,key,repeat=false){
-  if(!ready || ports[i].page===undefined || paused || document.hidden)return;
+  if(online?.blocked || !ready || ports[i].page===undefined || paused || document.hidden)return;
   if(!repeat && active!==i)focusBoard(i);
   if(ports[i].queue.length<4)ports[i].queue.push(key);
   const b=ports[i].buttons[key];
@@ -485,7 +488,7 @@ window.addEventListener('blur',()=>{
 const physicalKey=e=>e.code||e.key.toLowerCase();
 document.addEventListener('keyup',e=>heldDirections.delete(physicalKey(e)));
 document.addEventListener('keydown',e=>{
-  if(e.metaKey||e.altKey||e.ctrlKey||paused||document.hidden)return;
+  if(online?.blocked||e.metaKey||e.altKey||e.ctrlKey||paused||document.hidden)return;
   if(e.target.matches('input,select,textarea,[contenteditable],dialog,dialog *'))return;
   if(expanded && e.key==='Escape'){
     if(!document.fullscreenElement)setExpanded(false);
@@ -596,6 +599,7 @@ function frame(i,ms){
   const firstFrame=p.page===undefined;
   const key=p.queue.shift()||0;
   const ptr=Module._wb_frame(i,ms|0,key)>>>1;
+  if(i===0 && online?.active)online.poll();
   const page=Module._wb_page(i), overlay=Module._wb_overlay(i), waiting=Module._wb_waiting(i);
   const lamps=page===18?Module._wb_lamps(i):0;
   const selected=Module._wb_selected(i), changed=p.page!==page || p.overlay!==overlay || p.waiting!==waiting || p.lamps!==lamps;
@@ -619,7 +623,7 @@ function frame(i,ms){
     p.overlay=overlay;
     p.waiting=waiting;
     p.lamps=lamps;
-    if(!dual && i===0 && page===4)showBoth(true);
+    if(!dual && i===0 && page===4 && !online?.active)showBoth(true);
     const walking=page===9;
     const animating=waiting===ANIMATING;
     const count=overlay || waiting>=LOCKED?0:page===18?lamps:[4,3,6,0,0,4,0,0,6,0,6,4,4,0,0,6,0,0,0,6,0][page];
@@ -632,7 +636,7 @@ function frame(i,ms){
     p.buttons[109].hidden=!walking;
     const info={9:'Save',15:'Journal',16:'Assist',18:'Hint'}[page]||'Info';
     const back=overlay===QUIT||overlay===FLEE?'Stay':walking?'Menu':page===12?'Run':'Back';
-    const ok=overlay===QUIT?'Leave':overlay===FLEE?'Flee':overlay===ROSTER?'Return':'Enter';
+    const ok=online?.active && page===6?'Rematch':overlay===QUIT?'Leave':overlay===FLEE?'Flee':overlay===ROSTER?'Return':'Enter';
     for(const [k,label] of [[107,back],[105,info],[116,page===16?'Reserve':'Team'],[10,ok]]){
       p.buttons[k].textContent=label;
       p.buttons[k].setAttribute('aria-label','Player '+(i+1)+' '+label);
@@ -640,8 +644,9 @@ function frame(i,ms){
     p.buttons[107].disabled=page===0 || animating;
     p.buttons[10].disabled=!!waiting && !overlay;
     p.buttons[105].disabled=animating || (overlay?overlay!==ROSTER:page===16?!Module._wb_assist(i):page===18?!lamps:![0,5,9,15].includes(page));
-    p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay || ![6,9,10,11,13].includes(page);
-    if(i===0)hint();
+    p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay ||
+      (online?.active && page===6) || ![6,9,10,11,13].includes(page);
+    if(i===0){online?.update();hint()}
   }
   if(updateStatus){announce(i,p,changed?0:key);p.refreshStatus=false}
   if(i===1&&!dual)return;

@@ -1,6 +1,6 @@
-# Wildband 0.3.3
+# Wildband 0.4.0
 
-Wildband is a creature-catching RPG for the **M5Stack Cardputer ADV** and **web browsers**. Explore the meadow, collect six creatures and train a team for turn-based duels. Challenge computer opponents or battle a friend on a second Cardputer over ESP-NOW.
+Wildband is a creature-catching RPG for the **M5Stack Cardputer ADV** and **web browsers**. Explore the meadow, collect six creatures and train a team for turn-based duels. Challenge computer opponents, duel on nearby Cardputers over ESP-NOW, or invite a friend to a private browser battle in **Wildband Online**.
 
 The relay tower has gone quiet. Catch a partner, win back eight lost signals and challenge Dawn to put **The Dawn Chorus** back on the air.
 
@@ -8,11 +8,26 @@ The relay tower has gone quiet. Catch a partner, win back eight lost signals and
 
 Play at [wildband.vercel.app](https://wildband.vercel.app/) or [download the offline game](https://github.com/kaini-industries/wildband/raw/refs/heads/main/dist/Play-Wildband.html). To bring an existing adventure to the live site, [export and import your save](#move-a-browser-save).
 
-[Controls](#controls) · [Move a browser save](#move-a-browser-save) · [M5Launcher firmware](dist/Wildband-0.3.3-M5Launcher.bin) · [Deploy to Vercel](#deploy-to-vercel) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
+[Private online battles](#private-online-battles) · [Run the server](#run-wildband-online) · [Controls](#controls) · [Move a browser save](#move-a-browser-save) · [M5Launcher firmware](dist/Wildband-0.4.0-M5Launcher.bin) · [Deploy to Vercel](#deploy-to-vercel) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
 
 ![Ember Meadow, a guaranteed catch, the campaign map, a trainer challenge, a signal box and a duel](dist/preview.png)
 
-**Returning players, back up your save before upgrading.** Saves from 0.3.1 and 0.3.2 work directly. Older adventures import into two separate records. [Check the upgrade steps](#upgrading-to-033) before you play.
+**Returning players, back up your save before upgrading.** Saves from 0.3.1, 0.3.2 and 0.3.3 work directly. Older adventures import into two separate records. [Check the upgrade steps](#upgrading-to-040) before you play.
+
+## Private online battles
+
+Open [Wildband Online](https://wildband.vercel.app/) and choose **Online** above the title screen in single-screen mode. In a story, save and exit first. The numbered **Host battle** and **Join battle** options on the console still start local play.
+
+1. Choose **Create room**. Send **Copy invite link** or the eight-character code to one friend. Keep the invitation private. The first guest to join takes the second seat.
+2. The guest opens the invitation and confirms **Join room**, or chooses **Online**, types the code and selects **Join room**. Spaces, hyphens and lowercase letters work.
+3. Each player chooses a lead and a different reserve with **1–6**, pressing **Enter** after each. Battle starts when both teams are ready. Choose a move with **1–4** and lock it with **Enter**. Both players see the same outcome, with their own team on the left.
+4. Both players can press **Rematch** or **Enter** after the result. The next battle starts when both agree. The teams stay the same, HP and charges reset, and the opening weather changes. **Leave** closes the room for both players.
+
+Online duels use the [quick duel rules](#how-duels-work) and all six creatures. No accounts, adventure saves or XP transfers are involved. Each player's team stays hidden until both are ready. The server accepts the first legal move per player per turn and reveals both together.
+
+A dropped connection gets up to 90 seconds to resume after the server detects it. Keep the tab open. Reloading the same tab can recover your seat if session storage is available. An invitation alone cannot reclaim an occupied seat. A room closes after ten minutes without progress.
+
+The downloadable HTML, single-device duels and Cardputer nearby battles still work offline. The Online button appears only on a configured website.
 
 ## Quickstart · Win your first signal
 
@@ -50,13 +65,13 @@ At a box, press **Enter** when you see **Tune**. Select a lamp, then press **Ent
 
 Press **J** on the trail or **I** on the map for the **Ranger Journal**. Use **1–6** to check your goals, from catching a friend to training a level 10 companion. After the finale, page **6** shows your streak and record. Press **Enter** there to replay the ending.
 
-## Upgrading to 0.3.3
+## Upgrading to 0.4.0
 
 **Back up your device or browser save first.** Keep the Cardputer’s existing NVS partition and **do not erase flash to upgrade**. Close older browser tabs before opening this build. Keep the same file path or web origin and browser profile.
 
 1. Choose **Continue** and check your location and team. A v3 save from 0.3.0 also keeps trainers, signal boxes and tower records.
-2. Press **P** on the trail and wait for **Progress saved.** Versions 0.3.1 and 0.3.2 already use the same v4 records. For versions up to 0.3.0, the first save or autosave creates a new v4 pair and leaves the old records in place. If you see **Storage offline**, back out or play without saving.
-3. Use **0.3.3** to continue. Close old tabs first. Versions 0.3.1 and 0.3.2 can write the same saves. Versions up to 0.3.0 only see their own progress and later changes there do not merge. If the game detects a newer save format, open it in the newer version.
+2. Press **P** on the trail and wait for **Progress saved.** Versions 0.3.1, 0.3.2 and 0.3.3 already use the same v4 records. For versions up to 0.3.0, the first save or autosave creates a new v4 pair and leaves the old records in place. If you see **Storage offline**, back out or play without saving.
+3. Use **0.4.0** to continue. Close old tabs first. Versions 0.3.1, 0.3.2 and 0.3.3 can write the same saves. Versions up to 0.3.0 only see their own progress and later changes there do not merge. If the game detects a newer save format, open it in the newer version.
 
 Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaign starts with zero signals and upgrades. Version 2 saves keep their encounter counters. Version 1 saves had none, so a lone level 1 starter with zero XP gets the guaranteed first encounter. Other v1 teams get three safe steps.
 
@@ -68,9 +83,9 @@ Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaig
 
 **Local multiplayer** runs two simulated Cardputers on the same page. Choose **+ Second player** and tap a display or use Tab to focus it. The orange lamp and the **P1** or **P2** on the save buttons identify the player using the keyboard and save controls. Both players can use their own touch controls at once. Hiding the tab pauses both consoles together. Wireless ESP-NOW battles require two physical Cardputers.
 
-**On a Cardputer ADV with M5Launcher**, copy [Wildband-0.3.3-M5Launcher.bin](dist/Wildband-0.3.3-M5Launcher.bin) to microSD. Insert the card, press **Enter** on the Launcher start screen, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Never write this file directly to address `0x10000` on a Launcher device.
+**On a Cardputer ADV with M5Launcher**, copy [Wildband-0.4.0-M5Launcher.bin](dist/Wildband-0.4.0-M5Launcher.bin) to microSD. Insert the card, press **Enter** on the Launcher start screen, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Never write this file directly to address `0x10000` on a Launcher device.
 
-**Standalone installation replaces M5Launcher and can erase local data, including Chess saves.** Back up the device first. The [standalone image](dist/Wildband-0.3.3-standalone.bin) is for an 8 MB Cardputer ADV dedicated to Wildband. It contains the ESP32-S3 bootloader, partition table, initial OTA data and application in one file starting at `0x0`. Use this image only if you intend to replace the current firmware. The [checksums](dist/SHA256SUMS) cover both binaries.
+**Standalone installation replaces M5Launcher and can erase local data, including Chess saves.** Back up the device first. The [standalone image](dist/Wildband-0.4.0-standalone.bin) is for an 8 MB Cardputer ADV dedicated to Wildband. It contains the ESP32-S3 bootloader, partition table, initial OTA data and application in one file starting at `0x0`. Use this image only if you intend to replace the current firmware. The [checksums](dist/SHA256SUMS) cover both binaries.
 
 Both images were built and checked locally. Physical installation, controls, power-cycle saves, radio behavior and memory headroom still need verification on actual boards.
 
@@ -113,7 +128,7 @@ If both save records disappear while the title is open, **Export save** first to
 
 If a newer version saves to your slot while you are playing, use **Export save** to keep the adventure in this tab. Open the shared save in a version of Wildband that supports its format. Retrying Save in the older version cannot replace that record.
 
-The original 0.3.3 release download predates these buttons. To try moving an older local save, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
+If your older download lacks the save buttons, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
 
 ## Quick duels
 
@@ -174,7 +189,7 @@ Puddle also gains one team charge from Guard if there is an empty square. At two
 
 ## ESP-NOW battles
 
-1. Run 0.3.3 on both Cardputer ADVs. Press **I** at the title to check the version. Update both boards together for the new start and result checks. One player selects **3 Host battle**. The other selects **4 Join battle**. Each player chooses a lead and reserve.
+1. Run 0.4.0 on both Cardputer ADVs. Press **I** at the title to check the version. Use the same version on both boards. One player selects **3 Host battle**. The other selects **4 Join battle**. Each player chooses a lead and reserve.
 2. The joiner selects the first compatible host it hears on channel 1. No router or internet connection is needed. Compare the six digits on both screens. Press **Enter** on both only if the numbers match. Otherwise cancel on both with **K** and try again.
 3. Select and confirm a move on each board. A locked choice cannot be changed. The animation plays once both sides have exchanged moves and checked the resulting battle state. Your team is on the left during play. Both result screens put the host first.
 4. For a rematch, press **Enter** on each result screen and compare the new codes. To switch teams, press **T** before pairing again.
@@ -187,22 +202,39 @@ During that final exchange and in battle, four seconds of silence or stalled pro
 
 The game uses the Chess project's ESP-NOW transport and adapts its session authentication. Discovery uses broadcast, followed by one peer per console. The players compare a code derived from the key exchange. Game packets carry authentication tags. **Radio traffic is unencrypted.** Each move is committed with a random salt before reveal. Receipts, retries, turn numbers and a state comparison handle duplicates, loss and disagreement. The largest frame is 60 bytes.
 
-## Known issues in 0.3.3
+## Known issues in 0.4.0
 
 - If one player loses contact while comparing codes, the other board can keep showing the old code. Cancel with **K** on both boards and pair again.
 
-## Deploy to Vercel
+## Run Wildband Online
 
-The site uses the checked-in [browser game](dist/Play-Wildband.html). The [Vercel configuration](vercel.json) runs `node tools/site.cjs` and publishes only `public/`. The build needs no package install, API keys, database or firmware SDK.
-
-The [live game](https://wildband.vercel.app/) is connected to `main` through [Vercel’s Git integration](https://vercel.com/docs/git). For a separate deployment, import your fork into [Vercel](https://vercel.com/new), use the repository root and the **Other** framework preset, and keep the settings from `vercel.json`. Give the game its own stable HTTPS address at `/` so the offline worker and returning players’ saves stay on the same site.
-
-After deploying, start an adventure, save on the trail, then reload and choose **Continue**. Test an offline reload and a save transfer.
-
-To preview the same site locally, run these commands from the repository root and open [localhost on port 8080](http://localhost:8080/).
+Use Node.js 22.15 or later. The browser game and the server's WebAssembly rules are already built. From the project root run
 
 ```sh
-node tools/site.cjs
+npm ci
+npm start
+```
+
+Open [localhost on port 8080](http://127.0.0.1:8080/) in two tabs to try the online flow. The default listener is local to this computer. For two devices on a trusted network, run `HOST=0.0.0.0 PORT=8080 npm start` and open the same computer's LAN address on both devices. A localhost link only works on its own computer. On plain HTTP some browser features, including clipboard access and Web Locks for saves, may be unavailable. You can select the displayed invitation link manually or share the room code.
+
+To self-host, run **one** persistent Node process behind HTTPS with WebSocket upgrades forwarded at `/online`. Install with `npm ci --omit=dev`, set `HOST=0.0.0.0` and the assigned `PORT`, then run `npm start`. By default the game and rooms share an origin. Preserve the original Host header at the proxy or set `WILDBAND_ORIGINS` to the public game origin. This server keeps rooms in memory and loses them on restart.
+
+The game sends only duel commands and receives the room's current state. `server/rooms.cjs` manages private seats, disconnections, turns and rematches. `server/rules.cjs` runs the C++ resolver with the same snapshot format as the browser. After changes to battle rules or that format run `python3 tools/rules.py` and `python3 tools/preview.py`, and include both generated artifacts. Bump the online version in `web/online.js` and `server/rooms.cjs` for incompatible rule or protocol changes.
+
+## Deploy to Vercel
+
+The [live game](https://wildband.vercel.app/) deploys from `main` through [Vercel’s Git integration](https://vercel.com/docs/git). The [Vercel configuration](vercel.json) runs `node tools/site.cjs --vercel` to build `public/` from the checked-in [browser game](dist/Play-Wildband.html). The browser connects to the WebSocket function at `wss://wildband.vercel.app/api/online` on the same site. Leave `WILDBAND_WS_URL` unset for this setup.
+
+The production project needs read/write access to its **private** Vercel Blob store `wildband-rooms` in `iad1`. For a fork, [import the repository](https://vercel.com/new) with the **Other** preset, use the repository root and keep the settings in `vercel.json`. With permission to manage storage and deploy, link your own private store and redeploy. Keep credentials server-side and use a stable HTTPS address at `/` for saves and offline play.
+
+Workers poll the shared room record for changes and use conditional writes to keep simultaneous moves from overwriting each other. Active records include private seat tokens and duel state. Leaving replaces them with a closed marker. Each write sets a one-day expiry, with physical removal on the storage provider’s daily cleanup schedule. The ten-minute inactivity limit and 90-second reconnect window still apply. Monitor Vercel usage. Open sockets, polling, writes and storage can incur costs.
+
+To use a [separate Node server](#run-wildband-online), set `WILDBAND_ORIGINS=https://wildband.vercel.app` on that server, substituting your site origin without a trailing slash. Separate additional origins with commas. Set `WILDBAND_WS_URL=wss://rooms.example.com/online` to your server’s public address at build time. Invitations still point to the game site.
+
+To preview the static game without online rooms, leave `WILDBAND_WS_URL` unset, run these commands and open [localhost on port 8080](http://localhost:8080/).
+
+```sh
+node tools/site.cjs --static
 python3 -m http.server 8080 --bind 127.0.0.1 --directory public
 ```
 
@@ -227,13 +259,13 @@ python3 tools/package.py
 
 These steps build and package without uploading. The PlatformIO environment uses Espressif 32 6.9.0, Arduino ESP32 2.0.17, M5Cardputer 1.1.1 and the 8 MB partition layout from Chess. The 240 × 135 RGB565 framebuffer uses 64,800 bytes of internal memory. PlatformIO's static RAM count excludes this buffer, the runtime stacks and Wi-Fi allocations.
 
-For a complete release, also install Clang with AddressSanitizer and UndefinedBehaviorSanitizer, Emscripten with `em++` on your path and a recent Node.js. The bundle command runs PlatformIO, builds and tests the native game and offline edition from the files being packaged, then verifies each ZIP member. It replaces the browser game and preview only after the checks pass.
+For a complete release, run `npm ci` and install Clang with AddressSanitizer and UndefinedBehaviorSanitizer, Emscripten with `em++` on your path and a recent Node.js. The bundle command runs PlatformIO, builds and tests the native game and offline edition from the files being packaged, then verifies each ZIP member. It replaces the browser game and preview only after the checks pass.
 
 ```sh
 python3 tools/package.py --bundle
 ```
 
-The result is `dist/Wildband-0.3.3.zip`. To run individual checks, use the following commands. Packaging checks both NVS startup calls against the ELF fingerprint in the app image. The native suite also writes framebuffer captures to `.build/`. Set `CXX` to use a different compatible compiler.
+The result is `dist/Wildband-0.4.0.zip`. To run individual checks, use the following commands. Packaging checks both NVS startup calls against the ELF fingerprint in the app image. The native suite also writes framebuffer captures to `.build/`. Set `CXX` to use a different compatible compiler.
 
 ```sh
 python3 tools/test.py
@@ -242,7 +274,14 @@ node test/browser.cjs
 node test/save-transfer.cjs
 node tools/site.cjs
 node test/offline.cjs
+node test/rules.cjs
+node test/rooms.cjs
+node test/distributed.cjs
 ```
+
+For the two-browser test, run `npx playwright install chromium` or set `CHROMIUM_PATH` to a local Chromium executable. With `WILDBAND_WS_URL` and `WILDBAND_TEST_URL` unset, `npm run test:online` starts a loopback server and checks invitations, code entry, a nine-turn match, reconnection, a rematch and a return to local play.
+
+After deploying, optionally run `WILDBAND_TEST_URL=https://wildband.vercel.app npm run test:online` to check the live site. This creates two real rooms in isolated browser profiles and consumes hosting resources. Also verify **Continue** after saving on the trail, an offline reload and a save transfer.
 
 The story tests follow the campaign through the finale and encore, checking loaners, reserve selection, puzzles, travel, retries, practice, rewards, failed writes and reloading. The circuit suite exercises 576 assisted campaigns across all starter and partner combinations. The adventure tests check navigation, catches, training and save migration, including fallback after corruption.
 
@@ -250,7 +289,7 @@ Other tests cover keyboard events, computer duels, pairing, packet loss, duplica
 
 ### Solo and two-board playtests
 
-Use the [step-by-step checklist](PLAYTEST.md) or [printable test sheet](output/pdf/Wildband-0.3.3-Playtest.pdf). The solo route needs a known empty save slot. Two boards and a stopwatch let you check the nine-turn duel, reversed roles, late confirmation and recovery from radio loss.
+Use the [step-by-step checklist](PLAYTEST.md). The solo route needs a known empty save slot. Two boards and a stopwatch let you check the nine-turn duel, reversed roles, late confirmation and recovery from radio loss.
 
 ## Source map and credits
 

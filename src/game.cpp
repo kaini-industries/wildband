@@ -32,12 +32,95 @@ void Game::stop() {
 }
 
 void Game::home() {
+#if defined(__EMSCRIPTEN__)
+    if (mode_ == Online) {
+        onlineEnd();
+        onlineEvent_ = OnlineEvent::Leave;
+        return;
+    }
+#endif
     stop();
     go(Page::Home, 1+uint8_t(mode_));
 }
 
+#if defined(__EMSCRIPTEN__)
+bool Game::onlineBegin(int side) {
+    if (page_ != Page::Home || side < 0 || side > 1) return false;
+    mode_ = Online;
+    side_ = uint8_t(side);
+    pickingReserve_ = onlineLocked_ = false;
+    onlineMatch_ = 0;
+    onlineEvent_ = OnlineEvent::None;
+    onlineTransition_ = true;
+    go(Page::Team, ours_.lead);
+    return true;
+}
+
+void Game::onlineEnd() {
+    if (mode_ != Online) return;
+    mode_ = Cpu;
+    onlineEvent_ = OnlineEvent::None;
+    onlineTransition_ = true;
+    go(Page::Home);
+}
+
+Game::OnlineEvent Game::takeOnlineEvent() {
+    const auto command = onlineEvent_;
+    onlineEvent_ = OnlineEvent::None;
+    return command;
+}
+
+bool Game::onlineReady(Pair team) {
+    if (mode_ != Online || onlineMatch_ || !valid(team)) return false;
+    if (page_ != Page::Lobby) {
+        onlineTransition_ = true;
+        go(Page::Lobby);
+    }
+    ours_ = team;
+    return true;
+}
+
+bool Game::onlineSync(int match, const State& next, int hostMove, int guestMove, bool locked) {
+    if (mode_ != Online || match < 1 || match < onlineMatch_) return false;
+    if (match != onlineMatch_ || next.turn > state_.turn + 1) {
+        // Initial join, both accepted a rematch, or resuming after missed
+        // turns. A snapshot doesn't require replaying past animations.
+        onlineMatch_ = match;
+        ours_ = {next.team[side_].id[0], next.team[side_].id[1]};
+        before_ = state_ = next;
+        if (before_.turn > 1) --before_.turn; // result screen weather
+        go(next.result == Result::Playing ? Page::Battle : Page::Result);
+        onlineTransition_ = true;
+    } else if (next.turn == state_.turn + 1) {
+        if (hostMove < 0 || hostMove > int(Action::Relay) ||
+            guestMove < 0 || guestMove > int(Action::Relay)) return false;
+        // Only animate a matching transition. Both clients use the same
+        // resolver as the referee, regardless of which team is on the left.
+        State expected = state_;
+        if (!resolve(expected, Action(hostMove), Action(guestMove)) ||
+            stateHash(expected) != stateHash(next)) return false;
+        showTurn(next, Action(hostMove), Action(guestMove));
+    } else if (next.turn != state_.turn || stateHash(next) != stateHash(state_)) {
+        return false;
+    }
+    // Presence updates and duplicate snapshots must not restart animations
+    // or steal input. Only the local lock affects which controls are enabled.
+    if (onlineLocked_ != locked) onlineTransition_ = true;
+    onlineLocked_ = locked;
+    return true;
+}
+#endif
+
 void Game::start(bool rematch) {
     stop();
+#if defined(__EMSCRIPTEN__)
+    if (mode_ == Online) {
+        onlineValue_ = ours_.lead + 8 * ours_.reserve;
+        onlineEvent_ = OnlineEvent::Team;
+        go(Page::Lobby);
+        return;
+    }
+#endif
     if (mode_ == Cpu) {
         if (!rematch) {
             opponent_.lead = random() % Count;
@@ -74,6 +157,14 @@ void Game::showTurn(const State& next, Action a, Action b) {
 void Game::commit() {
     auto action = Action(cursor_);
     if (!legal(state_, side_, action)) return;
+#if defined(__EMSCRIPTEN__)
+    if (mode_ == Online) {
+        onlineValue_ = cursor_;
+        onlineEvent_ = OnlineEvent::Move;
+        onlineLocked_ = gated_ = true;
+        return;
+    }
+#endif
     if (mode_ == Cpu || mode_ == Story) {
         State next = state_;
         if (resolve(next, action, bot_)) {
@@ -86,6 +177,11 @@ void Game::commit() {
 void Game::tick(uint32_t now) {
     now_ = now;
     gated_ = false;
+#if defined(__EMSCRIPTEN__)
+    // A WebSocket callback may have changed controls since the last draw.
+    gated_ = onlineTransition_;
+    onlineTransition_ = false;
+#endif
     if (page_ == Page::World && approaching_ && now_ - moved_ >= 210) beginWild();
     if (notice_ && now_ - noticeAt_ >= 2700) notice_ = nullptr;
     if (page_ == Page::Wild && animation_) {
@@ -282,13 +378,21 @@ void Game::handleKey(uint8_t k, bool held) {
         if (back || info) {
             overlay_ = back ? Overlay::Quit : Overlay::Roster;
             gated_ = true;
-        } else if (!radioUp_ || (!link_.locked() && !link_.interrupted())) {
+        } else if (!moveLocked()) {
             grid(2,2);
             if (ok) commit();
         }
         break;
     case Page::Result:
         if (back) home();
+#if defined(__EMSCRIPTEN__)
+        else if (mode_ == Online) {
+            if (ok && !onlineLocked_) {
+                onlineEvent_ = OnlineEvent::Rematch;
+                onlineLocked_ = gated_ = true;
+            }
+        }
+#endif
         else if (resultPending()) break;
         else if (ok) start(true);
         else if (k == 't') {
