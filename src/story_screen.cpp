@@ -1,4 +1,5 @@
 #include "game.h"
+#include "screen_text.h"
 #include "story.h"
 #include "art.h"
 #include "world.h"
@@ -105,7 +106,7 @@ void map(Canvas& c,const Journey& j,int selected,uint32_t now) {
     } else if(selected<=3) {
         std::snprintf(line,sizeof line,"%s",story::boxes[selected-1].perk);
     } else std::snprintf(line,sizeof line,"%s",selected==4?"Return to camp now":locked?
-                         "Win your first duel to unlock":"Return to last beaten trainer");
+                         screen::flagLocked:"Return to last beaten trainer");
     center(c,120,108,line,locked?ice:mint);
     const bool tuned=selected>=1 && selected<=3 && (j.caches & (1<<(selected-1)));
     footer(c,locked?"I Journal     K Back":tuned?"ENTER Story    I Journal    K Back":

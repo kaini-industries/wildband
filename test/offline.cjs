@@ -9,7 +9,10 @@ const asset = file => fs.readFileSync(path.join(__dirname, '../web', file));
 const site = path.join(__dirname, '../public');
 if (fs.existsSync(path.join(site, 'index.html'))) {
   const html = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
-  assert(html.includes(asset('install.js').toString()), 'offline setup must arrive with the game');
+  const installer = '<script>\n' + asset('install.js') + '\n</script>';
+  assert(html.indexOf('id="webActions"') < html.indexOf('</footer>'));
+  assert(html.indexOf('</footer>') < html.indexOf(installer));
+  assert.equal(html.indexOf(installer), html.indexOf('<script>'), 'offline setup must run first');
   assert(!html.includes('src="/install.js"'));
   assert(!fs.readFileSync(path.join(site, 'sw.js'), 'utf8').includes('/install.js'));
 }
@@ -161,11 +164,13 @@ async function installPrompt() {
     window: {addEventListener(type, fn) { events[type] = fn; }},
     navigator: {serviceWorker},
     document: {
+      addEventListener(type, fn) { events[type] = fn; },
       createElement:tag => tag === 'button' ? button : status,
       querySelector:() => ({append() {}, insertBefore() { visible = true; }})
     }
   };
   vm.runInNewContext(asset('install.js').toString(), context);
+  events.DOMContentLoaded();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(status.role, 'status');
   assert.match(status.textContent, /Checking/);
@@ -204,5 +209,98 @@ async function installPrompt() {
   }
 }
 
-Promise.all([worker(), installPrompt()]).then(() =>
-  console.log('Offline shell passed: icons, updates, interruption, retry, repairs, fallback and install prompt.'));
+// Drive activation, parsing, timeouts and worker replies independently. An
+// interrupted response may never emit DOMContentLoaded in Chromium.
+function page({controlled=false, started=false, legacy=false}={}) {
+  const events = {}, timers = new Map(), replies = [], status = {setAttribute() {}};
+  const listen = (type, fn) => { events[type] = fn; };
+  const worker = {
+    state:'activated', addEventListener:listen, removeEventListener() {},
+    postMessage(data, [port]) {
+      assert.equal(data, 'check-offline');
+      replies.push(value => port.onmessage({data:value}));
+    }
+  };
+  const workers = {
+    controller:controlled ? worker : null, addEventListener:listen,
+    async register() { return {active:worker}; },
+    async getRegistration() {}
+  };
+  let reloads = 0;
+  const context = {
+    setTimeout(fn, ms) { timers.set(ms,fn); return ms; },
+    clearTimeout(ms) { timers.delete(ms); },
+    MessageChannel:class { constructor() { this.port1 = this.port2 = {close() {}}; } },
+    window:{addEventListener:listen, wildbandStarted:started, location:{reload() { reloads++; }}},
+    navigator:{serviceWorker:workers, onLine:true},
+    document:{
+      currentScript:{src:legacy ? '/install.js' : ''}, addEventListener:listen,
+      createElement:tag => tag === 'button' ? {setAttribute() {}, addEventListener:listen} : status,
+      querySelector:() => ({append() {}})
+    }
+  };
+  vm.runInNewContext(asset('install.js').toString(), context);
+  const fire = (type, options) => events[type]({type, ...options});
+  return {fire, worker, workers, timers, replies, status, context, reloads:() => reloads};
+}
+
+function startup() {
+  for (const scenario of ['early','late','interrupted','controlled','started','legacy']) {
+    const p = page({[scenario]:true});
+    p.workers.controller = p.worker;
+    p.fire('controllerchange');
+    if (scenario === 'early') p.fire('DOMContentLoaded');
+    p.replies.at(-1)(true);
+    if (scenario !== 'early') assert.equal(p.reloads(), 0);
+    if (scenario === 'interrupted') p.timers.get(5000)();
+    else if (scenario !== 'early') p.fire('DOMContentLoaded');
+    p.fire('visibilitychange');
+    p.replies.at(-1)(true);
+    assert.equal(p.reloads(), ['early','late','interrupted'].includes(scenario) ? 1 : 0, scenario);
+  }
+}
+
+async function pendingReconnect() {
+  const p = page({started:true});
+  p.fire('DOMContentLoaded');
+  p.worker.state = 'installing';
+  await p.fire('online');
+  p.worker.state = 'redundant';
+  const replacement = {...p.worker, state:'activated'};
+  p.workers.register = async () => ({active:replacement});
+  await p.fire('statechange');
+  p.replies[0](true);
+  assert.equal(p.status.textContent, 'Ready offline');
+}
+
+function readiness() {
+  const p = page({controlled:true, started:true});
+  p.fire('DOMContentLoaded');
+  p.replies[0](true);
+  assert.equal(p.status.textContent, 'Ready offline');
+  p.context.document.hidden = true;
+  p.fire('visibilitychange');
+  assert.equal(p.replies.length, 1);
+  p.context.document.hidden = false;
+  p.fire('visibilitychange');
+  assert.match(p.status.textContent, /Checking/);
+  p.context.navigator.onLine = false;
+  p.fire('offline');
+  p.replies[2](false);
+  p.replies[1](true); // stale success from before the disconnect
+  assert.match(p.status.textContent, /reload online/);
+  p.fire('pageshow', {persisted:true});
+  p.timers.get(15000)();
+  p.replies[3](true);
+  assert.match(p.status.textContent, /reload online/);
+  p.context.navigator.onLine = true;
+  p.fire('online');
+  p.replies[4](true);
+  assert.equal(p.status.textContent, 'Ready offline');
+  assert.equal(p.timers.size, 0);
+}
+
+startup();
+readiness();
+Promise.all([worker(), installPrompt(), pendingReconnect()]).then(() =>
+  console.log('Offline shell passed: startup, readiness, updates, retry, repairs, fallback and install prompt.'));

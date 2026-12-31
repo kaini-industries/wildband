@@ -6,6 +6,7 @@
 #include <cstdlib>
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include "screen_text.h"
 #include "world.h"
 #include <cstdio>
 #endif
@@ -53,24 +54,72 @@ wb::SaveRevision transfer;
 }
 
 #if defined(__EMSCRIPTEN__)
+const char* wb::Game::browserRestriction(int choice) const {
+    if (overlay_ != Overlay::None || animation_ || choice < 0 || choice >= Count) return "";
+    switch (page_) {
+    case Page::Team: return pickingReserve_ && choice == ours_.lead ? screen::leading : "";
+    case Page::Pack: return trip_.level[choice] ? "" : "Not caught";
+    case Page::Map: return choice == 5 && !trip_.circuit ? screen::flagLocked : "";
+    case Page::Battle:
+        if (link_.starting()) return "Lock waits for rival";
+        if (choice < 4 && !legal(state_,side_,Action(choice))) return screen::blockedMove(Action(choice));
+        return "";
+    case Page::Wild:
+        if (choice >= 4 || available(trip_,foe_,WildMove(choice))) return "";
+        if (WildMove(choice) == WildMove::Guard) return screen::guardRecover;
+        if (WildMove(choice) == WildMove::Burst) return screen::burstCharge;
+        return "Already caught";
+    default: return "";
+    }
+}
+
 // Read by the browser immediately after an input or screen change.
 const char* wb::Game::browserStatus() const {
-    static char line[224];
+    static char line[512];
     if (overlay_ == Overlay::Flee) return "Flee this encounter?";
     if (overlay_ == Overlay::Quit) return "Leave this battle?";
-    if (overlay_ == Overlay::Roster) return "Team details";
+    if (overlay_ == Overlay::Roster) {
+        std::snprintf(line,sizeof line,"Team details. Current damage.");
+        for (int col=0;col<2;++col) {
+            const int side = side_^col;
+            const auto& t = state_.team[side];
+            for (int j=0;j<2;++j) {
+                const int slot = t.active^j;
+                const auto& sp = species(t.id[slot]);
+                char moves[26];
+                screen::rosterMoves(state_,side,slot,moves);
+                const auto used = std::strlen(line);
+                std::snprintf(line+used,sizeof line-used," %s %s, %d HP, %s. %s.",
+                              j ? "Reserve" : col ? "Rival team. Active" : "Your team. Active",
+                              sp.name,t.hp[slot],screen::forecasts[int(sp.affinity)],moves);
+            }
+        }
+        return line;
+    }
     switch (page_) {
     case Page::Home: return caught(trip_) ? "Continue" : "New story";
     case Page::Rival: return "CPU difficulty";
     case Page::Team: return pickingReserve_ ? "Choose reserve" : "Choose lead";
-    case Page::Guide: return "Guide";
+    case Page::Guide: {
+        const auto& g = screen::guide[guide_];
+        std::snprintf(line,sizeof line,"Guide. %s. %s %s %s %s %s %s Enter %s. A previous. K back.",
+                      g[0],g[1],g[2],g[3],g[4],g[5],g[6],guide_==4 ? "done" : "next");
+        return line;
+    }
     case Page::Lobby: return "Battle lobby";
     case Page::Battle: {
+        if (animation_) return "Resolving moves";
+        if (radioUp_ && link_.interrupted()) return "Link interrupted";
+        if (radioUp_ && link_.locked()) return "Move locked. Waiting for rival";
         const auto& us = state_.team[side_];
         const auto& foe = state_.team[1-side_];
-        std::snprintf(line,sizeof line,"Turn %d. %s, %d HP, %d charge. Opponent %s, %d HP.",
+        const int sky = int(weather(state_));
+        std::snprintf(line,sizeof line,"Turn %d. %s, %d HP, %d charge. Opponent %s, %d HP, %d charge. "
+                      "%s for %d turn%s, then %s%s%s",
                       state_.turn,species(us.id[us.active]).name,us.hp[us.active],us.charge,
-                      species(foe.id[foe.active]).name,foe.hp[foe.active]);
+                      species(foe.id[foe.active]).name,foe.hp[foe.active],foe.charge,
+                      screen::forecasts[sky],state_.turn%2+1,state_.turn%2 ? "s" : "",screen::forecasts[(sky+1)%3],
+                      showForecast() ? ". Foe: " : "",showForecast() ? screen::actions[int(bot_)] : "");
         return line;
     }
     case Page::Prize: case Page::Result:
@@ -84,18 +133,29 @@ const char* wb::Game::browserStatus() const {
                       world::area(trip_.x,trip_.y),trip_.x+1,trip_.y+1,goal(),notice_ ? notice_ : "");
         return line;
     case Page::Pack:
-        if (!trip_.level[cursor_]) return "Team. Not caught";
+        if (!trip_.level[cursor_]) return "Team";
         std::snprintf(line,sizeof line,"Team. Level %d%s",trip_.level[cursor_],cursor_==trip_.lead ? ", lead" : "");
         return line;
     case Page::TrailMenu: return "Trail menu";
-    case Page::Wild:
-        std::snprintf(line,sizeof line,"Wild %s, %d HP. You have %d HP. Catch chance %d percent.",
-                      species(foe_.id).name,foe_.hp,foe_.playerHP,chance(trip_,foe_));
+    case Page::Wild: {
+        if (animation_) return "Resolving move";
+        const int odds = chance(trip_,foe_);
+        std::snprintf(line,sizeof line,"Wild %s, %d HP. You have %d HP, %d charge. Catch chance %d percent%s",
+                      species(foe_.id).name,foe_.hp,foe_.playerHP,foe_.charge,odds,
+                      odds!=100 && foe_.turn%3==0 ? ". Heavy hit!" : "");
         return line;
+    }
     case Page::Reward: return foe_.log;
     case Page::SaveWarning: return saveMessage();
     case Page::Map: return "Map";
-    case Page::Challenge: return match_.name;
+    case Page::Challenge:
+        std::snprintf(line,sizeof line,"%s. %s. Your team. %s and %s. Rival team. %s and %s. %s.",
+                      match_.name, !canAssist() ? "Tower encore" :
+                      assist_ ? "Assist on. Full charge, foes 14 HP" : "Assist off",
+                      species(trip_.lead).name,species(reserve_).name,
+                      species(match_.foe.lead).name,species(match_.foe.reserve).name,
+                      screen::forecasts[int(match_.sky)]);
+        return line;
     case Page::Tune: return lamps() ? "Signal box" : "Signal box tuned";
     case Page::Journal: return "Journal";
     case Page::Chorus: return "The tower is back on air";
@@ -119,6 +179,8 @@ int wb_dirty(int i) { return games[i&1]->dirty(); }
 #if defined(__EMSCRIPTEN__)
 EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
 EMSCRIPTEN_KEEPALIVE const char* wb_status(int i) { return games[i&1]->browserStatus(); }
+EMSCRIPTEN_KEEPALIVE const char* wb_restriction(int i,int choice) { return games[i&1]->browserRestriction(choice); }
+EMSCRIPTEN_KEEPALIVE int wb_assisting(int i) { return games[i&1]->assisting(); }
 EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }
 EMSCRIPTEN_KEEPALIVE int wb_pending_save(int i) { return int(games[i&1]->pendingSave()); }
 EMSCRIPTEN_KEEPALIVE int wb_reload_save(int i) { return games[i&1]->reloadJourney(); }

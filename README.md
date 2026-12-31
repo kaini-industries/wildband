@@ -64,7 +64,7 @@ Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaig
 
 **On a computer or phone**, open [Wildband](https://wildband.vercel.app/) or download [Play-Wildband.html](dist/Play-Wildband.html) and open it in a browser with JavaScript and WebAssembly enabled. On GitHub file pages, use **Download raw file**. Tap the fullscreen icon to enlarge the console. Turn a phone sideways to put the keypad beside the screen.
 
-**Offline play** works immediately with the downloaded HTML. On the hosted site, wait for **Ready offline** below the game. If setup is interrupted, reconnect and leave the game open while it retries. If the warning remains, save and reload online. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
+**Offline play** works immediately with the downloaded HTML. On the hosted site, wait for **Ready offline** below the game. Wildband checks again when you return to the tab or your connection changes. If setup is interrupted, reconnect and leave the game open while it retries. If the warning remains, save and reload online. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
 
 **Local multiplayer** runs two simulated Cardputers on the same page. Choose **+ Second player** and tap a display or use Tab to focus it. The orange lamp and the **P1** or **P2** on the save buttons identify the player using the keyboard and save controls. Both players can use their own touch controls at once. Hiding the tab pauses both consoles together. Wireless ESP-NOW battles require two physical Cardputers.
 
@@ -109,6 +109,8 @@ In the wild, your active companion earns XP from wins and catches. Each level ad
 
 Import needs browser storage and Web Locks. If only one copy survived, choose **Continue**, press **P** on the trail to repair the pair, then save and exit. If both copies are damaged, choose **Import save** at the title and confirm replacement only after checking the backup details. The transfer file works between the hosted and downloadable browser editions. It does not transfer a Cardputer save.
 
+If a newer version saves to your slot while you are playing, use **Export save** to keep the adventure in this tab. Open the shared save in a version of Wildband that supports its format. Retrying Save in the older version cannot replace that record.
+
 The original 0.3.3 release download predates these buttons. To try moving an older local save, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
 
 ## Quick duels
@@ -133,6 +135,10 @@ CPU and ESP-NOW duels use the full roster and fixed stats so both players start 
 | T | Open your collection on the trail or after a wild encounter. Cycle reserves before a trainer duel. Pick a new team after a quick duel. |
 
 The browser also accepts arrow keys. Tap **Map** or **Save** on the trail, **Journal** on the map, **Hint** at a box and **Assist** before a story duel. **Reserve** becomes available when you have at least three creatures. Use the number buttons and **Enter** to make choices. During a flee or quit prompt, tap **Stay** to resume, **Flee** to run or **Leave** to end the duel. Wait for the buttons to light up between turns. Presses begun during an animation cannot choose a move on the next turn. Release held keys before switching consoles. Press a direction again to move the other player.
+
+**Touch controls.** If you hold two directions, the most recent one takes priority. Lift that finger to resume the earlier direction. To scroll without moving a character, start on the display or the page margin.
+
+**Screen readers.** Tab to a player’s display. Press **I** at the title for the guide, **Enter** for the next page and **K** to return. The browser exposes the selected option, reasons a move is unavailable, the Assist toggle, visible forecasts and both teams’ roster details. Some information, including the illustrated map, remains visual.
 
 ## How duels work
 

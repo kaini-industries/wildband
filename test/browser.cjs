@@ -13,7 +13,8 @@ const MAP=15, CHALLENGE=16, PRIZE=17, TUNE=18, JOURNAL=19;
 
 function element() {
   return {
-    classList: {add(){},remove(){},toggle(){}}, setAttribute(){}, append(){}, blur(){},
+    classList: {add(){},remove(){},toggle(){}}, append(){}, blur(){},
+    setAttribute(name,value){this[name]=value}, removeAttribute(name){delete this[name]},
     addEventListener(name,fn){this[name]=fn},
     querySelector: element, querySelectorAll: ()=>[element(),element()], setPointerCapture(){},
     getContext: ()=>({
@@ -307,6 +308,55 @@ async function playerGestures(){
   assert.equal(one.hold,null);
   a.tap(105);await a.tick();
   assert.equal(record(store).readUInt32LE(24),5,'releasing Up stopped Down');
+
+  a.down(up,4);await a.tick(200);
+  a.down(down,5);await a.tick(200);
+  two.canvas.focus();
+  a.up(down,5);
+  down.onlostpointercapture({pointerId:5});
+  for(let n=0;n<3;++n)await a.tick(150);
+  assert.equal(active(),1,'a resumed hold stole focus');
+  a.up(up,4);
+  assert.equal(one.queue.length,0,'lifting a resumed hold added a tap');
+  a.tap(105);await a.tick();
+  assert.equal(record(store,'0b').readUInt32LE(24),10,'releasing Down stopped Up');
+
+  // Up did not get its first step before Down took priority.
+  a.down(up,4);a.down(down,5);await a.tick(400);
+  two.canvas.focus();
+  a.up(down,5);await a.tick(150);await a.tick();
+  assert.equal(active(),1);
+  a.up(up,4);
+  a.tap(105);await a.tick();
+  assert.equal(record(store).readUInt32LE(24),12,'a delayed hold should resume one step at a time');
+
+  // A canceled contact cannot resume, even if it was in the background.
+  a.down(up,4);a.down(down,5);a.down(up,6);
+  up.onpointercancel({pointerId:6});
+  assert.equal(one.hold.key,131);
+  up.onpointermove({pointerId:4,clientX:20,clientY:70});
+  down.onlostpointercapture({pointerId:5});
+  assert.equal(one.hold,null);
+  a.up(up,4);a.up(down,5);a.up(up,6);
+  assert.equal(one.queue.length,0);
+
+  for(const reset of [
+    ()=>a.c.window.blur(),
+    ()=>{a.c.showBoth(false);a.c.showBoth(true)},
+    async()=>{await a.hide(true);await a.hide(false)},
+    async()=>{a.c.window.scrollY+=50;await a.tick(150)},
+    async()=>{assert.equal(await a.keys('m'),MAP);assert.equal(await a.keys('k'),WORLD)}
+  ]){
+    a.down(up,4);a.down(down,5);
+    await reset();
+    a.up(down,5);
+    assert.equal(one.hold,null,'an obsolete hold resumed');
+    a.up(up,4);
+    assert.equal(one.queue.length,0);
+  }
+  a.down(up,4);a.down(down,5);
+  a.up(down,5);a.up(up,4);
+  assert.deepEqual([...one.queue],[131],'overlapping quick taps replayed an older direction');
 }
 
 async function refreshTitle(){
@@ -647,6 +697,62 @@ async function tips() {
   assert.match(spoken(),/4, Gale cell/);
 }
 
+async function accessibleDetails(){
+  for(const expanded of [false,true]){
+    const a=await tab(origin()), {buttons,spoken,canvas}=a.ports[0];
+    a.c.setExpanded(expanded);
+    assert.equal(canvas['aria-describedby'],spoken.id);
+    assert.equal(spoken.role,'status');
+    const pages=['WASD or arrows walk','Catch always works','Equal HP means a draw',
+                 'Burst uses two charges','Compare both six-digit codes'];
+    for(let i=0;i<pages.length;i++){
+      await a.keys(i?'\n':'i');
+      assert.ok(spoken.textContent.includes((i+1)+'/5'));
+      assert.ok(spoken.textContent.includes(pages[i]));
+    }
+    assert.match(spoken.textContent,/Enter done/);
+    assert.equal(await a.keys('\n2\n\n\n1'),TEAM);
+    assert.match(spoken.textContent,/Already leading/);
+    assert.equal(await a.keys('2\n3'),BATTLE);
+    assert.doesNotMatch(spoken.textContent,/Foe:/,'CPU moves are private');
+    assert.match(spoken.textContent,/Burst\. Need 2 charges/);
+    assert.match(buttons[51]['aria-description'],/Need 2 charges/);
+    assert.equal(buttons[10]['aria-description'],'Need 2 charges');
+    await a.keys('\ni');
+    assert.match(spoken.textContent,/Your team.*Mistfin, 20 HP.*Strike 4.*Burst.*Reserve Sunchime.*Rival team.*Reserve/);
+    assert.equal(buttons[10]['aria-description'],'');
+    await a.keys('k2\n');
+    await a.tick(1700);
+    await a.keys('2');
+    assert.match(spoken.textContent,/Guard on cooldown/);
+    assert.equal(await a.keys('k\n1\n\nm6\n'),MAP);
+    assert.match(spoken.textContent,/Fly to flag\. Win your first duel to unlock/);
+    await a.keys('kdd');
+    assert.equal(await a.tick(250),WILD);
+    await a.keys('3');
+    assert.match(spoken.textContent,/Burst needs 2 charges/);
+    for(const move of '1114'){
+      await a.keys(move+'\n');
+      await a.tick(1100);
+    }
+    assert.equal(await a.keys('\naas\n'),CHALLENGE);
+    assert.equal(buttons[105]['aria-pressed'],'false');
+    assert.match(spoken.textContent,/Pico\. Assist off/);
+    buttons[105].onclick({detail:0});
+    await a.tick();
+    assert.equal(buttons[105]['aria-pressed'],'true');
+    assert.match(spoken.textContent,/Assist on.*14 HP/);
+    assert.equal(await a.keys('\n'),BATTLE);
+    assert.equal(buttons[105]['aria-pressed'],undefined);
+    assert.match(spoken.textContent,/Foe: Strike/);
+    await a.keys('i');
+    assert.doesNotMatch(spoken.textContent,/Foe:/);
+    assert.match(spoken.textContent,/Rival team.*Puddle, 14 HP.*Whistle, 14 HP/);
+    await a.keys('k1\n');
+    assert.doesNotMatch(spoken.textContent,/Foe:/,'no forecast during animation');
+  }
+}
+
 function versioned(record, version) {
   const data=Buffer.from(record);
   data[2]=version;
@@ -702,6 +808,7 @@ if(require.main===module)(async()=>{
   await repeatFocus();
   await recoveryTabs();
   await tips();
+  await accessibleDetails();
   await upgrade();
   await inputs();
   await dawnChorus();

@@ -57,6 +57,8 @@ public:
     WriteSave pendingSave() const { return keepTrip() ? write_ : WriteSave::Saved; }
     bool reloadJourney();
     const char* browserStatus() const;
+    const char* browserRestriction(int choice) const;
+    bool assisting() const { return assist_; }
 #endif
 
 private:
@@ -106,6 +108,7 @@ private:
     circuit::Match match_{};
     circuit::Reward prize_{};
     bool assist_ = false, practice_ = false;
+    bool showForecast() const { return mode_ == Story && (match_.stage < 3 || assist_); }
     uint8_t reserve_ = Count, tracking_ = 0, box_ = 0, lights_ = 0;
     mutable char mission_[40]{};
     char trainerHint_[36]{};

@@ -60,6 +60,7 @@ var updateTransferPlayer=(()=>{
     if(!idle(i) || Module._wb_page(i)!==TITLE)return alert(returnToTitle);
     const pending=Module._wb_pending_save(i);
     if(pending===CONFLICT)return resolveConflict(i);
+    if(pending===NEWER)return alert('Player '+(i+1)+' has a newer save format. Choose Export save to keep this adventure, then open the shared save in a newer version of Wildband.');
     if(pending===OFFLINE)return alert('Storage is unavailable for this adventure. Export save first. Open Wildband in a new tab with storage enabled, then import your backup.');
     if(pending!==SAVED)return alert('You have unsaved progress. Export save first to keep it. Choose Continue to retry saving.');
     picker.value='';

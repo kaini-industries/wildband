@@ -19,7 +19,7 @@ subprocess.run(["em++", "-std=c++17", "-Os", "-DCARDGFX_USE_PSRAM=0",
                 "-sEXPORTED_RUNTIME_METHODS=HEAPU16,UTF8ToString", "-o", ".build/wildband.js"], check=True)
 wrapper = Path("tools/play.html").read_text()
 if wrapper.count("%%VERSION%%") != 2 or any(
-        wrapper.count(marker) != 1 for marker in ("/*WASM*/", "<!--NOTICE-->", "</body>")):
+        wrapper.count(marker) != 1 for marker in ("/*WASM*/", "/*TRANSFERS*/", "<!--NOTICE-->", "</body>")):
     raise ValueError("Unexpected browser template")
 wrapper = wrapper.replace("%%VERSION%%", VERSION)
 output = Path("dist/Play-Wildband.html")
@@ -27,6 +27,7 @@ js = Path(".build/wildband.js").read_text().replace("</script", r"<\/script")
 notice = Path("LICENSE.chess").read_text()
 transfers = Path("tools/save-transfer.js").read_text().replace("</script", r"<\/script")
 wrapper = wrapper.replace("<!--NOTICE-->", f"<!-- Wildband sources {stamp} -->\n<!--\n{notice}-->")
-wrapper = wrapper.replace("</body>", f"<script>\n{transfers}\n</script>\n</body>")
-output.write_text(wrapper.replace("/*WASM*/", js))
+# A playable page must have received the backup controls, even on a short
+# download. The callbacks read Module only once the runtime is ready.
+output.write_text(wrapper.replace("/*TRANSFERS*/", transfers).replace("/*WASM*/", js))
 print(output.resolve())

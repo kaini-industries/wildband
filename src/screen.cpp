@@ -1,4 +1,5 @@
 #include "game.h"
+#include "screen_text.h"
 #include "art.h"
 #include "circuit.h"
 #include "world.h"
@@ -19,10 +20,10 @@ constexpr Color rgb(unsigned c) {
 constexpr Color ink=rgb(0x10172d), navy=rgb(0x20304a), slate=rgb(0x344967),
     ice=rgb(0xb0cfdd), paper=rgb(0xfff7dd), gold=rgb(0xffda67), mint=rgb(0x66efbe),
     orange=rgb(0xff8568), blue=rgb(0x70dafa), dim=rgb(0x8ba4bb);
-constexpr const char* forecasts[] = {"SUN","RAIN","GALE"};
+using screen::forecasts;
 constexpr Color light[] = {gold,blue,mint};
 constexpr const char* ranks[] = {"Rookie","Ranger","Ace"};
-constexpr const char* actions[] = {"Strike","Guard","Burst","Relay"};
+using screen::actions;
 
 void center(Canvas& c, int x, int y, const char* s, Color color=paper, int scale=1) {
     c.drawText(x - c.textWidth(s,scale)/2, y, s, color, scale);
@@ -189,29 +190,7 @@ void rivals(Canvas& c, uint8_t cursor, uint32_t now) {
     foot(c,"1-3 Select   ENTER Next   K Back");
 }
 void guide(Canvas& c, int page) {
-    static const char* const pages[][7] = {
-        {"THE DAWN CHORUS  1/5","Win 8 signals. Revive the tower!",
-         "WASD or arrows walk. ENTER talks,",
-         "reads signs or searches tall grass.",
-         "M opens the map. J opens your log.",
-         "I shows your team. K opens the menu.",
-         "P saves. Continue resumes the story."},
-        {"WILD CREATURES  2/5","Find all six in the tall grass!",
-         "Strike to weaken. At 1/3 HP or less,",
-         "Catch always works. Avoid a KO!",
-         "Guard blocks heavy hits. K flees.",
-         "Your lead earns XP up to level 10.",
-         "Health resets after every battle."},
-        {"DUELS           3/5","Pick a lead and a reserve.",
-         "Both players lock a move in secret.","Hits land together. A reserve steps",
-         "in automatically after a knockout.","Win by KO or most team HP after","12 turns. Equal HP means a draw."},
-        {"DUEL MOVES      4/5","Strike adds one team charge.",
-         "Guard blocks 6. Skip a turn before","using Guard again. Relay swaps out",
-         "before hits. Your reserve takes it.","Burst uses two charges. Matching","weather boosts it for two turns."},
-        {"RADIO DUELS     5/5","One player hosts. The other joins.",
-         "Pick your teams on both devices.","Compare both six-digit codes.",
-         "Confirm only if they match.","I shows both teams in battle.","K opens the leave menu."}
-    };
+    const auto& pages=screen::guide;
     header(c,pages[page][0],"v" WILDBAND_VERSION);
     for(int i=0;i<6;i++) c.drawText(9,24+16*i,pages[page][i+1], i==0?mint:paper);
     foot(c,page==4?"ENTER Done   A Previous   K Back":"ENTER Next   A Previous   K Back");
@@ -276,7 +255,7 @@ void Game::team(Canvas& c) const {
     } else center(c,185,87,forecasts[tone],light[tone]);
     if(pack) { drawPack(c); return; }
     bool taken=pickingReserve_ && cursor_==ours_.lead;
-    center(c,120,105,taken?"Already leading. Pick another.":who.trait,taken?orange:mint);
+    center(c,120,105,taken?screen::leading:who.trait,taken?orange:mint);
     foot(c,"1-6 Select   ENTER Pick   K Back");
 }
 
@@ -422,16 +401,17 @@ void Game::battle(Canvas& c) const {
     const auto a=Action(cursor_);
     const bool allowed=legal(state_,side_,a);
     const char* hint="";
-    if (a==Action::Strike) {
+    if (!allowed) hint=screen::blockedMove(a);
+    else if (a==Action::Strike) {
         if(mode_==Story) hint=us.charge==2?"3 Burst ready":"Charge Burst +1";
         else hint=us.charge==2?"Full charge":"+1 charge";
     }
-    if (a==Action::Guard)
-        hint=!allowed?"Guard on cooldown":us.id[us.active]==4 && us.charge<2?"Block 6, +1":"Block 6";
-    if (a==Action::Burst) hint=allowed?"Use 2 charges":"Need 2 charges";
-    if (a==Action::Relay) hint=allowed?species(us.id[1-us.active]).name:"No reserve";
+    else if (a==Action::Guard)
+        hint=us.id[us.active]==4 && us.charge<2?"Block 6, +1":"Block 6";
+    else if (a==Action::Burst) hint="Use 2 charges";
+    else if (a==Action::Relay) hint=species(us.id[1-us.active]).name;
     c.drawText(4,125,hint,allowed?mint:orange);
-    if(mode_==Story && (match_.stage<3 || assist_)) {
+    if(showForecast()) {
         std::snprintf(line,sizeof(line),"Foe: %s  ENTER",actions[int(bot_)]);
         right(c,236,125,line,bot_==Action::Burst?orange:gold);
     } else right(c,236,125,"I Teams   ENTER Lock",ice);
@@ -451,12 +431,8 @@ void Game::roster(Canvas& c) const {
             char label[26];
             std::snprintf(label,sizeof(label),"%d HP  %s",t.hp[slot],forecasts[int(sp.affinity)]);
             c.drawText(x+30,y+17,label,t.hp[slot]?light[int(sp.affinity)]:orange);
-            State preview = state_;
-            preview.team[side_^col].active = slot;
-            int strike=power(preview,side_^col,Action::Strike);
-            int burst=power(preview,side_^col,Action::Burst);
-            std::snprintf(label,sizeof(label),"Strike %d  Burst %d",strike,burst);
-            center(c,x+57,y+33,t.hp[slot]?label:"Knocked out",t.hp[slot]?ice:orange);
+            screen::rosterMoves(state_,side_^col,slot,label);
+            center(c,x+57,y+33,label,t.hp[slot]?ice:orange);
         }
     }
     foot(c,"Current damage      I Return");
@@ -820,10 +796,10 @@ void Game::drawWild(Canvas& c) const {
             shortcut(c,4,"K",canTrain?"Run, then I to switch leads.":"Run. Already caught, max level.");
         }
     } else if(selection==WildMove::Guard) {
-        if(foe_.guarded) shortcut(c,4,"1","Strike while Guard recovers.");
+        if(foe_.guarded) shortcut(c,4,"1",screen::guardRecover);
         else shortcut(c,4,"ENTER",id==4 && foe_.charge<2?"Block all hits and gain charge":"Block all damage this turn",mint);
     } else if(selection==WildMove::Burst && !hit) {
-        foot(c,"Burst needs 2 charges. Strike adds 1.");
+        foot(c,screen::burstCharge);
     } else if(odds) {
         if(hint==CatchHint::SureNext)
             std::snprintf(line,sizeof(line),"%s for a sure catch next!",actions[cursor_]);

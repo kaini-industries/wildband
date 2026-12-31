@@ -94,6 +94,31 @@ async function readFailures(file,advanced){
   assert.match(old.ui.question,/copy in memory may be older/);
 }
 
+async function newerDuringPlay(){
+  for(const i of [0,1]){
+    const game=await open();
+    if(i){game.c.showBoth(true);game.c.focusBoard(i)}
+    await game.keys('\n4\na');
+    const trip=await game.save();
+    assert.equal(trip[3],i);
+    assert.equal(trip.readUInt32LE(24),1);
+    // A different version saves to this slot while the player is walking.
+    game.store.records.set('wildband.trail'+i+'b',versioned(trip,5));
+    const protectedSlots=new Map(game.store.records), writes=game.store.writes;
+    await game.keys('k4\n');
+    assert.equal(game.page(i),14);
+    await game.keys('\n');
+    assert.equal(game.page(i),0);
+    const message=await game.load(trip);
+    assert.match(message,new RegExp('Player '+(i+1)+'.*newer save format.*Export save.*newer version'));
+    assert.doesNotMatch(message,/Continue|retry/i);
+    assert.equal(game.controls.file.onchange,null,'incompatible save opened the picker');
+    assert.deepEqual(await game.save(),trip,'local adventure must still be exportable');
+    assert.equal(game.store.writes,writes);
+    assert.deepEqual(game.store.records,protectedSlots);
+  }
+}
+
 async function damagedDestination(file,advanced){
   const store=origin();
   for(const key of ['wildband.trail0a','wildband.trail0b'])store.records.set(key,'broken');
@@ -228,7 +253,8 @@ async function damagedDestination(file,advanced){
   assert.deepEqual(await blocked.save(),file);
   assert.equal(blocked.store.writes,0);
   await conflictingAdventures();
+  await newerDuringPlay();
   await readFailures(file,advanced);
   await damagedDestination(file,advanced);
-  console.log('Save transfer passed: both slots, conflict recovery, damaged saves, failed reads, locks and offline play.');
+  console.log('Save transfer passed: both slots, conflict recovery, newer formats, damaged saves, failed reads, locks and offline play.');
 })().catch(error=>{console.error(error);process.exitCode=1});

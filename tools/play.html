@@ -258,26 +258,29 @@ document.addEventListener('fullscreenchange',()=>setExpanded(!!document.fullscre
 // Overlapping touches may generate no clicks, and WebKit can synthesize a
 // mouse click with a different ID. Complete each action on its own release.
 function bindAction(port,element,action,direction=0){
-  const contacts=new Map();
+  const contacts=direction?port.directions:new Map();
   const enabled=()=>ready && !paused && !document.hidden &&
     !port.unit.hidden && !element.hidden && !element.disabled;
   element.onpointerdown=e=>{
     if(e.button!==0 || !enabled())return;
     element.setPointerCapture(e.pointerId);
     const start={revision:port.revision,x:e.clientX,y:e.clientY,scroll:window.scrollY};
-    contacts.set(e.pointerId,start);
     // Let a swipe start without moving a player. A short tap completes on
     // release. A stationary hold takes its first step after a brief pause.
-    if(direction)port.hold=Object.assign(start,{key:direction,at:performance.now(),started:false});
+    if(direction){
+      // A displaced finger may resume holding, but lifting it must not
+      // send a second tap when both fingers come up together.
+      const previous=port.hold;
+      if(previous)previous.displaced=true;
+      Object.assign(start,{key:direction,at:performance.now(),started:false});
+    }
+    contacts.set(e.pointerId,start);
   };
   function release(id){
     const start=contacts.get(id);
+    if(direction && start?.key!==direction)return;
     contacts.delete(id);
-    if(direction){
-      if(port.hold!==start)return;
-      port.hold=null;
-    }
-    return start;
+    if(!start?.displaced)return start;
   }
   const dragged=(start,e)=>start.scroll!==window.scrollY ||
     Math.hypot(start.x-e.clientX,start.y-e.clientY)>12;
@@ -305,7 +308,15 @@ const ports=[0,1].map(i=>{
   units.append(unit);
   const canvas=unit.querySelector('canvas'), rows=unit.querySelectorAll('.row');
   const ctx=canvas.getContext('2d',{alpha:false}), image=ctx.createImageData(240,135);
-  const port={unit,canvas,ctx,image,queue:[],buttons:{},rows,revision:0};
+  const port={unit,canvas,ctx,image,queue:[],buttons:{},rows,revision:0,
+    directions:new Map(),
+    get hold(){
+      // Map iteration follows press order, even for two fingers on one arrow.
+      let latest=null;
+      for(const start of this.directions.values())latest=start;
+      return latest;
+    }
+  };
   const spoken=port.spoken=document.createElement('div');
   spoken.className='spoken';
   spoken.id='game-status-'+i;
@@ -356,17 +367,22 @@ function focusBoard(i){
   ports.forEach((p,n)=>p.unit.classList.toggle('active',n===i));
   if(typeof updateTransferPlayer==='function')updateTransferPlayer(i);
 }
+function resetGestures(p){
+  p.directions.clear();
+  ++p.revision;
+}
 function showBoth(on){
   dual=on;
-  for(const p of ports)++p.revision;
+  ports.forEach(resetGestures);
   main.classList.toggle('dual',dual);ports[1].unit.hidden=!dual;
   toggle.setAttribute('aria-pressed',String(dual));
   toggle.textContent=dual?'Single screen':'+ Second player';
   if(!dual){
-    ports[1].queue.length=0;ports[1].hold=null;
+    ports[1].queue.length=0;
     focusBoard(0);
   }
-  hint();
+  // Keep the loading or recovery message until the first game frame.
+  if(ready)hint();
 }
 function hint(){
   const overlay=ports[0].overlay;
@@ -424,7 +440,7 @@ async function withSlot(i,action){
   }
 }
 function cancelInput(p){
-  p.queue.length=0;p.hold=null;++p.revision;
+  p.queue.length=0;resetGestures(p);
   if(!p.saving)p.pending=null; // invalidate any input waiting for its lock
 }
 function flushGames(){
@@ -459,7 +475,7 @@ window.addEventListener('pageshow',resumeGames);
 document.addEventListener('visibilitychange',()=>document.hidden?flushGames():resumeGames());
 window.addEventListener('blur',()=>{
   heldDirections.clear();
-  ports.forEach(p=>{p.hold=null;++p.revision});
+  ports.forEach(resetGestures);
 });
 const physicalKey=e=>e.code||e.key.toLowerCase();
 document.addEventListener('keyup',e=>heldDirections.delete(physicalKey(e)));
@@ -504,12 +520,14 @@ function render(ms){
     if(p.pending)continue;
     const hold=p.hold;
     if(hold && p.page===9 && (dual || i===0)){
-      if(hold.scroll!==window.scrollY || hold.revision!==p.revision)p.hold=null;
+      if(hold.scroll!==window.scrollY)p.directions.clear();
       else if(!hold.started && ms>=hold.at+95){
         hold.started=true;
-        hold.next=hold.at+320;
-        p.canvas.focus({preventScroll:true});
-        press(i,hold.key);
+        // A finger may have been covered before its first step. Resume
+        // without reclaiming focus or catching up on missed repeats.
+        hold.next=Math.max(hold.at+320,ms+140);
+        if(!hold.displaced)p.canvas.focus({preventScroll:true});
+        press(i,hold.key,hold.displaced);
       }else if(hold.started && ms>=hold.next){
         press(i,hold.key,true);hold.next=ms+140;
       }
@@ -533,15 +551,25 @@ const optionsByPage={
 function announce(i,p){
   const context=Module.UTF8ToString(Module._wb_status(i));
   const options=p.page===0?[context,'CPU duel','Host battle','Join battle']:optionsByPage[p.page];
+  const info=p.buttons[105];
+  if(p.page===16 && !info.disabled)info.setAttribute('aria-pressed',String(!!Module._wb_assisting(i)));
+  else info.removeAttribute('aria-pressed');
   let status='Player '+(i+1)+'. '+(p.page===0?'Title':context);
+  let restriction='';
   for(let n=0;n<6;n++){
-    const b=p.buttons[49+n], choice=b.disabled?'':options?.[n]||'';
+    const b=p.buttons[49+n], label=b.disabled?'':options?.[n]||'';
+    const reason=label?Module.UTF8ToString(Module._wb_restriction(i,n)):'';
+    const choice=reason?label+'. '+reason:label;
     const current=!!choice && n===p.selected;
     if(b.choice!==choice)b.setAttribute('aria-description',choice);
     if(b.current!==current)b.setAttribute('aria-current',String(current));
     b.choice=choice;b.current=current;
-    if(current)status+='. Selected '+(n+1)+', '+choice;
+    if(current){
+      status+='. Selected '+(n+1)+', '+choice;
+      restriction=reason;
+    }
   }
+  p.buttons[10].setAttribute('aria-description',restriction);
   if(p.spoken.textContent!==status)p.spoken.textContent=status;
 }
 function frame(i,ms){
@@ -557,7 +585,7 @@ function frame(i,ms){
   const transition=changed || (page!==9 && Module._wb_gated(i));
   if(transition)p.queue.length=0;
   const updateStatus=transition || p.selected!==selected || key || p.refreshStatus;
-  if(transition || p.selected!==selected)++p.revision;
+  if(transition || p.selected!==selected)resetGestures(p);
   p.selected=selected;
   if(changed){
     if(active===i)heldDirections.clear();
@@ -569,7 +597,6 @@ function frame(i,ms){
     const walking=page===9;
     const animating=waiting===ANIMATING;
     const count=overlay || waiting>=LOCKED?0:page===18?lamps:[4,3,6,0,0,4,0,0,6,0,6,4,4,0,0,6,0,0,0,6,0][page];
-    p.hold=null;
     p.rows[0].classList.toggle('arrows',walking);
     for(let n=1;n<=6;n++){
       p.buttons[48+n].disabled=n>count;
@@ -607,7 +634,13 @@ var Module={onRuntimeInitialized(){
 },onAbort(){tip.textContent='Unable to start Wildband. Open this file in a browser with WebAssembly enabled.'}};
 </script>
 <script>
+/*TRANSFERS*/
+</script>
+<script>
 /*WASM*/
+// A truncated inline script never executes. The hosted installer may
+// recover that first visit from the cache only if this script never ran.
+window.wildbandStarted=true;
 </script>
 </body>
 </html>
