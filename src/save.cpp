@@ -395,38 +395,58 @@ WriteSave writeSave(uint8_t slot, const Journey& j, SaveRevision& revision, Writ
 #if defined(__EMSCRIPTEN__)
 // A portable file contains one journey, never a copy of the destination's
 // revision history. Assign generations only through the normal locked writer.
-bool Game::exportJourney(SaveRevision& file) const {
-    if (page_ != Page::Home && page_ != Page::World) return false;
+Game::Export Game::exportJourney(SaveRevision& file) const {
+    if (page_ != Page::Home && page_ != Page::World) return Export::Empty;
     Journey snapshot = trip_;
-    if (page_ == Page::Home && !dirty_) {
-        // If a different tab has advanced, export the latest checkpoint.
-        // A read failure or lost record leaves the in-memory fallback intact.
+    bool fallback = false;
+    if (page_ == Page::Home && !keepTrip()) {
         auto revision = revision_;
-        if (refreshSave(slot_, snapshot, revision) == ReadSave::Newer) return false;
+        const auto status = refreshSave(slot_, snapshot, revision);
+        if (status == ReadSave::Newer) return Export::Newer;
+        fallback = status != ReadSave::Loaded && status != ReadSave::Recovered;
+        if (status == ReadSave::Unavailable && !caught(snapshot)) return Export::Unavailable;
     }
-    if (!validJourney(snapshot)) return false;
+    if (!validJourney(snapshot)) return Export::Empty;
     file = SaveRevision{};
     auto& data = file.bytes;
     data[0] = 'W'; data[1] = 'B'; data[2] = Version; data[3] = slot_;
     encodeJourney(snapshot, data);
     put32(data + 28, checksum(data));
+    return fallback ? Export::Fallback : Export::Ready;
+}
+
+// Reload only this console, without overwriting either tab's storage or
+// resetting a live game on the other console. A conflict needs user consent.
+bool Game::reloadJourney() {
+    if (page_ != Page::Home || !wbHasLock(slot_) ||
+        (keepTrip() && write_ != WriteSave::Conflict)) return false;
+    const auto status = refreshSave(slot_, trip_, revision_);
+    if (status != ReadSave::Loaded && status != ReadSave::Recovered) return false;
+    saved_ = status;
+    write_ = WriteSave::Saved;
+    dirty_ = exitUnsaved_ = false;
+    tracking_ = cursor_ = 0;
     return true;
 }
 
-WriteSave Game::importJourney(const SaveRevision& file, bool commit) {
+WriteSave Game::importJourney(const SaveRevision& file, bool commit, bool restore) {
     Record incoming;
     const auto& data = file.bytes;
     std::memcpy(incoming.bytes, data, sizeof(data));
     if (data[3] > 1 || !validHeader(data, data[3]) || data[2] != Version || !decode(incoming))
-        return WriteSave::Damaged;
-    if (page_ != Page::Home || dirty_) return WriteSave::Conflict;
+        return WriteSave::WriteError; // Invalid file, distinct from a damaged destination.
+    if (page_ != Page::Home || keepTrip()) return WriteSave::Conflict;
     if (!saveSupported() || saved_ == ReadSave::Unavailable) return WriteSave::Offline;
     if (saved_ == ReadSave::Newer) return WriteSave::Newer;
-    if (saved_ != ReadSave::Empty && saved_ != ReadSave::Loaded) return WriteSave::BackupOnly;
+    if (saved_ == ReadSave::Damaged && !restore) return WriteSave::Damaged;
+    if (restore && saved_ != ReadSave::Damaged) return WriteSave::Conflict;
+    if (!restore && saved_ != ReadSave::Empty && saved_ != ReadSave::Loaded) return WriteSave::BackupOnly;
     if (!commit) return WriteSave::Saved;
 
     auto revision = revision_;
-    const auto result = writeSave(slot_, incoming.journey, revision);
+    const auto result = writeSave(slot_, incoming.journey, revision,
+                                  restore ? WriteSave::Damaged : WriteSave::Saved);
+    if (result == WriteSave::Conflict) reloadJourney(); // Clean title now shows Continue.
     if (result != WriteSave::Saved && result != WriteSave::Partial) return result;
     trip_ = incoming.journey;
     revision_ = revision;

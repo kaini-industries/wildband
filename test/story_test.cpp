@@ -124,6 +124,7 @@ struct Trip {
         walk(story::FirstBox+box);
         press('\n');
         page(Page::Tune);
+        assert(g.lamps() == box + 4);
         if (box == 0) shot("tune",Page::Tune);
         const int before = j.caches;
         keys("\nk"); // leave an unfinished puzzle and try again
@@ -138,11 +139,13 @@ struct Trip {
             page(Page::Tune);
         }
         assert(j.caches == (before | (1<<box)));
+        assert(g.lamps() == 0);
         if (box == 2) shot("tuned",Page::Tune);
         saved();
         const auto writes = storage.writes;
         keys("\n\n");
         page(Page::Tune);
+        assert(g.lamps() == 0);
         keys("\nm");
         page(Page::Map);
         assert(!g.selected() && storage.writes == writes);
@@ -226,7 +229,7 @@ void tracking() {
                 t.press('1'+target);
                 t.keys("\n\n");
                 t.page(Page::World);
-                t.checkText(125,line);
+                t.checkText(125,stage ? line : "Pico is one step south of camp.");
                 checkMap(target);
             }
         }
@@ -435,6 +438,7 @@ void prepare(Trip& t) {
     t.walk(1);
     t.press('\n');
     t.page(Page::World); // cannot skip Pico
+    t.checkText(125,"Pico is one step south of camp.");
     for (int box=0; box<3; ++box) t.tune(box);
     assert(t.j.caches == 7);
     t.keys("m5\n");

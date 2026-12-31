@@ -89,6 +89,12 @@ bool Game::visit() {
     const int id = world::trainer(trip_.x,trip_.y);
     if (id >= 0) {
         if (id > trip_.circuit) {
+            if (!trip_.circuit) {
+                // Story navigation prioritizes the first catch, but Pico
+                // also accepts a challenge from a lone starter.
+                toast("Pico is one step south of camp.");
+                return true;
+            }
             std::snprintf(trainerHint_, sizeof trainerHint_, "Beat %s first. M then 1 Story",
                           circuit::next(trip_).name);
             toast(trainerHint_);

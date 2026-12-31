@@ -38,7 +38,10 @@ public:
     bool covered() const { return overlay_ != Overlay::None; }
     Overlay overlay() const { return overlay_; }
     uint8_t selected() const { return cursor_; }
-    uint8_t lamps() const { return box_+4; }
+    // The browser uses zero selectable lamps for completed puzzles, including revisits.
+    uint8_t lamps() const {
+        return page_ == Page::Tune && !(trip_.caches & (1 << box_)) ? box_+4 : 0;
+    }
     bool canAssist() const { return match_.stage != circuit::Stages; }
     bool canSwap() const { return caught(trip_) > 2; }
     const Journey& journey() const { return trip_; }
@@ -48,8 +51,11 @@ public:
     bool checkpoint();
     void saveSkipped();
 #if defined(__EMSCRIPTEN__)
-    bool exportJourney(SaveRevision& file) const;
-    WriteSave importJourney(const SaveRevision& file, bool commit);
+    enum class Export { Empty, Ready, Fallback, Unavailable, Newer };
+    Export exportJourney(SaveRevision& file) const;
+    WriteSave importJourney(const SaveRevision& file, bool commit, bool restore);
+    WriteSave pendingSave() const { return keepTrip() ? write_ : WriteSave::Saved; }
+    bool reloadJourney();
 #endif
 
 private:
@@ -80,6 +86,9 @@ private:
     uint32_t moved_ = 0, noticeAt_ = 0;
     const char* notice_ = nullptr;
     bool saveFailed() const { return write_ != WriteSave::Saved; }
+    // Even a clean session can lose a revision race on Save & exit.
+    // Partial means this exact journey was verified in one copy.
+    bool keepTrip() const { return dirty_ || (exitUnsaved_ && write_ != WriteSave::Partial); }
     const char* saveMessage() const;
     bool storeTrip(WriteSave replace = WriteSave::Saved);
     void manualSave(bool leave);

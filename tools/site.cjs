@@ -51,8 +51,16 @@ function buildSite() {
   assets['index.html'] = html.replace('</head>', () => tags.join('\n') + '\n</head>');
   const worker = assets['sw.js'].toString();
   const key = digest(assets);
-  if (worker.split('%%BUILD_HASH%%').length !== 2) throw Error('Invalid worker cache key');
-  assets['sw.js'] = worker.replace('%%BUILD_HASH%%', key);
+  // Pin both initial installation and later cache repairs to this exact build.
+  const shell = {};
+  for (const [name, bytes] of Object.entries(assets)) {
+    if (name === 'sw.js') continue;
+    const url = name === 'index.html' ? '/' : '/' + name;
+    shell[url] = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
+  }
+  if (worker.split('%%BUILD_HASH%%').length !== 2 || worker.split('%%SHELL%%').length !== 2)
+    throw Error('Invalid worker template');
+  assets['sw.js'] = worker.replace('%%BUILD_HASH%%', key).replace('%%SHELL%%', JSON.stringify(shell));
 
   fs.mkdirSync('public', {recursive: true});
   for (const entry of fs.readdirSync('public', {withFileTypes: true})) {

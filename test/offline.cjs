@@ -22,40 +22,53 @@ async function worker() {
   const shell = new Set();
   const removed = [];
   const current = 'wildband-shell-123';
-  let fail = true, claimed = false, activated = false;
-  let network = {status:200};
+  const files = ['/', '/install.js', '/manifest.webmanifest', ...icons.map(i => i.src)];
+  const integrity = Object.fromEntries(files.map(file => [file, 'sha256-test-' + file]));
+  let fail = true, claimed = false, activated = false, downloads = [];
+  let network = async () => new Response('live</html>');
   const self = {
     location: {origin},
     addEventListener(type, fn) { events[type] = fn; },
     skipWaiting() { activated = true; },
     clients: {claim() { claimed = true; }}
   };
+  const match = async file => shell.has(file) ? {cached:file} : undefined;
   const caches = {
     async open(name) {
       assert.equal(name, current);
-      return {async addAll(requests) {
-        if (fail) throw new Error('install interrupted');
-        requests.forEach(request => {
+      return {match, async addAll(requests) {
+        downloads = Array.from(requests, request => {
+          const file = new URL(request.url).pathname;
           assert.equal(request.redirect, 'error');
           assert.equal(request.cache, 'reload');
-          shell.add(new URL(request.url).pathname);
+          assert.equal(request.integrity, integrity[file]);
+          return file;
         });
+        if (fail) throw new Error('install interrupted');
+        downloads.forEach(file => shell.add(file));
       }};
     },
     keys: async () => [current, 'wildband-shell-prev', 'unrelated'],
     delete: async name => removed.push(name),
     async match(file, options) {
       assert.equal(options.cacheName, current);
-      if (shell.has(file)) return {cached:file};
+      return match(file);
     }
   };
-  const source = asset('sw.js').toString().replace('%%BUILD_HASH%%', '123');
+  const source = asset('sw.js').toString().replace('%%BUILD_HASH%%', '123')
+    .replace('%%SHELL%%', JSON.stringify(integrity));
   vm.runInNewContext(source, {
-    URL, self, caches,
+    URL, self, caches, AbortController, clearTimeout,
+    setTimeout: (fn, ms) => setTimeout(fn, ms / 100),
     Request: class { constructor(file, options) { Object.assign(this, options, {url:origin+file}); } },
-    async fetch() { if (!network) throw new Error('offline'); return network; }
+    fetch: (...args) => network(...args)
   });
-  const lifecycle = type => new Promise(resolve => events[type]({waitUntil:resolve}));
+  const lifecycle = (type, event={}) => new Promise(resolve => events[type]({...event, waitUntil:resolve}));
+  async function check() {
+    let reply;
+    await lifecycle('message', {data:'check-offline', ports:[{postMessage(value) { reply = value; }}]});
+    return reply;
+  }
   const load = (file, method='GET') => {
     let reply;
     events.fetch({request:{url:new URL(file,origin).href, method}, respondWith(p) { reply = p; }});
@@ -69,34 +82,93 @@ async function worker() {
   await lifecycle('activate');
   assert(activated && claimed);
   assert.deepEqual(removed, ['wildband-shell-prev']);
-  assert.deepEqual(shell, new Set(['/', '/install.js', '/manifest.webmanifest', ...icons.map(i=>i.src)]));
-  assert.equal(await load('/'), network);
-  network = {status:403};
-  assert.equal(await load('/'), network);
-  network = {status:503};
+  assert.deepEqual(shell, new Set(files));
+  assert.equal(await (await load('/')).text(), 'live</html>');
+  network = async () => new Response('denied', {status:403});
+  assert.equal((await load('/')).status, 403);
+  network = async () => new Response('down', {status:503});
   assert.equal((await load('/')).cached, '/');
-  network = null;
+  network = async () => new Response('<html>interrupted');
+  assert.equal((await load('/')).cached, '/');
+  for (const phase of ['headers', 'body']) {
+    network = async (request, {signal}) => {
+      const stall = () => new Promise((resolve, reject) => signal.addEventListener('abort', reject));
+      return phase === 'headers' ? stall() : {ok:true, status:200, clone:() => ({text:stall})};
+    };
+    assert.equal((await load('/')).cached, '/');
+  }
+  network = async () => { throw new Error('offline'); };
   for (const url of shell) assert.equal((await load(url)).cached, url);
   assert.equal((await load('/index.html?from=home')).cached, '/');
   assert.equal(load('/save.json'), undefined);
   assert.equal(load('https://elsewhere.example/'), undefined);
   assert.equal(load('/', 'POST'), undefined);
+
+  downloads = [];
+  assert.equal(await check(), true);
+  assert.deepEqual(downloads, []);
+  shell.delete('/icon-192.png');
+  fail = true;
+  assert.equal(await check(), false);
+  assert.equal((await load('/')).cached, '/');
+  fail = false;
+  assert.equal(await check(), true);
+  assert.deepEqual(downloads, ['/icon-192.png']);
+  shell.clear();
+  assert.equal(await check(), true);
+  assert.deepEqual(shell, new Set(files));
 }
 
 async function installPrompt() {
   const events = {};
-  let visible = false, prompts = 0;
+  let visible = false, prompts = 0, registrations = 0;
   const button = {
     setAttribute() {},
     addEventListener(type, fn) { events[type] = fn; },
     remove() { visible = false; }
   };
+  const status = {setAttribute(name, value) { this[name] = value; }};
+  const channel = new MessageChannel();
+  const answered = new Promise(resolve => channel.port1.addEventListener('message', resolve));
+  const worker = {
+    state:'installing',
+    addEventListener(type, fn) { events[type] = fn; },
+    removeEventListener() {},
+    postMessage(data, ports) {
+      assert.equal(data, 'check-offline');
+      ports[0].postMessage(true);
+    }
+  };
+  const serviceWorker = {
+    addEventListener(type, fn) { events[type] = fn; },
+    async register(url) {
+      assert.equal(url, '/sw.js');
+      registrations++;
+      return {installing:worker};
+    }
+  };
   const context = {
-    window: {isSecureContext:true, addEventListener(type, fn) { events[type] = fn; }},
-    navigator: {serviceWorker: {register:async url => { assert.equal(url, '/sw.js'); }}},
-    document: {createElement:()=>button, querySelector:()=>({append() { visible = true; }})}
+    MessageChannel: class { constructor() { return channel; } },
+    setTimeout, clearTimeout,
+    window: {addEventListener(type, fn) { events[type] = fn; }},
+    navigator: {serviceWorker},
+    document: {
+      createElement:tag => tag === 'button' ? button : status,
+      querySelector:() => ({append() {}, insertBefore() { visible = true; }})
+    }
   };
   vm.runInNewContext(asset('install.js').toString(), context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(status.role, 'status');
+  assert.match(status.textContent, /Checking/);
+  worker.state = 'redundant';
+  events.statechange();
+  assert.match(status.textContent, /reload online/);
+  worker.state = 'activated';
+  await events.online();
+  await answered;
+  assert.equal(registrations, 2);
+  assert.equal(status.textContent, 'Ready offline');
   assert(!visible);
   events.beforeinstallprompt({preventDefault() {}, async prompt() { prompts++; }});
   assert(visible);
@@ -104,7 +176,25 @@ async function installPrompt() {
   assert(!visible);
   await events.click();
   assert.equal(prompts, 1);
+
+  // A previous build may still control an online navigation. Its cache is
+  // usable even if the browser cannot load the new worker on this visit.
+  let updates = 0;
+  serviceWorker.controller = worker;
+  serviceWorker.getRegistration = async () => ({
+    async update() { updates++; throw Error('connection dropped'); }
+  });
+  context.navigator.onLine = true;
+  for (const type of ['online', 'controllerchange']) {
+    const reply = new MessageChannel();
+    context.MessageChannel = class { constructor() { return reply; } };
+    const ready = new Promise(resolve => reply.port1.addEventListener('message', resolve));
+    await events[type]({type});
+    await ready;
+    assert.equal(status.textContent, 'Ready offline');
+    assert.equal(updates, 1);
+  }
 }
 
 Promise.all([worker(), installPrompt()]).then(() =>
-  console.log('Offline shell passed: icons, cache updates, failed installs, fallback and install prompt.'));
+  console.log('Offline shell passed: icons, updates, interruption, retry, repairs, fallback and install prompt.'));

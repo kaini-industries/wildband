@@ -64,9 +64,9 @@ Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaig
 
 **On a computer or phone**, open [Wildband](https://wildband.vercel.app/) or download [Play-Wildband.html](dist/Play-Wildband.html) and open it in a browser with JavaScript and WebAssembly enabled. On GitHub file pages, use **Download raw file**. Tap the fullscreen icon to enlarge the console. Turn a phone sideways to put the keypad beside the screen.
 
-**Offline play** works immediately with the downloaded HTML. For the hosted edition, open the site online once to let the browser cache the game. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
+**Offline play** works immediately with the downloaded HTML. On the hosted site, wait for **Ready offline** below the game. If setup is interrupted, reconnect and leave the game open while it retries. If the warning remains, save and reload online. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
 
-**Local multiplayer** runs two simulated Cardputers on the same page. Choose **+ Second player** and tap a keypad to give it keyboard control. The orange lamp marks the active player. Hiding the tab pauses both consoles together. Browser players can duel on one device. Wireless ESP-NOW battles require two physical Cardputers.
+**Local multiplayer** runs two simulated Cardputers on the same page. Choose **+ Second player** and tap a display or use Tab to focus it. The orange lamp and the **P1** or **P2** on the save buttons identify the player using the keyboard and save controls. Both players can use their own touch controls at once. Hiding the tab pauses both consoles together. Wireless ESP-NOW battles require two physical Cardputers.
 
 **On a Cardputer ADV with M5Launcher**, copy [Wildband-0.3.3-M5Launcher.bin](dist/Wildband-0.3.3-M5Launcher.bin) to microSD. Insert the card, press **Enter** on the Launcher start screen, open **SD**, select the file and choose **Install**. Let Launcher choose the slot. Never write this file directly to address `0x10000` on a Launcher device.
 
@@ -98,16 +98,16 @@ In the wild, your active companion earns XP from wins and catches. Each level ad
 - Two alternating records preserve a previous checkpoint. **1 COPY** means a single checkpoint was readable or only one write could be verified. Opening Continue and hiding the tab leaves that checkpoint alone. If another tab has newer progress in memory, restore there first. Otherwise use **P** to repair the pair. If Save & exit reports **One copy saved**, **K** goes back to retry and **Enter** exits with the verified copy. Lost progress beyond it cannot be recovered. If neither v4 copy is usable, a readable legacy save can surface again. **OLDER** means you are viewing progress from an earlier format. Check your location and press **I** to check your team before using **P** to import or continuing play. If no record is readable and the game reports damage, picking a starter replaces the damaged adventure.
 - In the browser, each player has a separate local save. Return to the same site or file in the same browser profile. The live site, preview URLs and downloaded files have separate storage. Saves stay on the device. Use **Export save** before changing domains, browser profiles or devices.
 - Browser saving needs local storage and Web Locks. Use a supported local file, localhost or HTTPS. Without these, you can play in memory. Before closing, press **P** and wait for confirmation. Hiding or closing a tab only gives the browser a chance to save.
-- Continue from an idle title checks for a newer checkpoint. If another tab saved first, the older session cannot replace that progress. Reload to use the saved adventure. Changes made only in the stale tab will be lost. The two player slots on one page are independent.
+- **Continue** from an idle title checks for a newer checkpoint. If another tab saved first and you chose **Leave unsaved**, **Continue** and **Export save** keep the adventure in memory. Export it before closing the tab. To load the other tab’s progress, choose **Import save** at the title and confirm the prompt to discard this player’s in-memory copy and reload the shared save. You can then import your preferred backup. The other player’s slot stays intact.
 - If your records disappear or become damaged during play, **P** or menu **3 Save** asks before recreating them from memory. If only the previous checkpoint survives, restore is available when that checkpoint exactly matches the known backup. The game checks it again before writing. If **Save & exit** fails, **K** returns to the menu to retry. Leaving unsaved keeps the adventure in memory and suspends its autosaves until you select Continue. Closing the game first loses the unsaved changes.
 
 ### Move a browser save
 
-1. Select the player with the orange lamp. On the trail or at the title, choose **Export save**. Keep the downloaded `.wildband` file. The trail export includes your current steps, even if the browser cannot save locally.
+1. Check the orange lamp and **P1** or **P2** on the button. On the trail or at the title, choose **Export save**. Keep the downloaded `.wildband` file. The trail export includes your current steps, even if the browser cannot save locally. If the title cannot verify the latest checkpoint, check the step and trainer counts. Cancel and try exporting again, or accept to keep the copy in memory.
 2. On the destination device, close other Wildband tabs and open the game. Select the destination player. **Export a backup of that player’s adventure first** if you want to keep it. Save and exit to the title.
 3. Choose **Import save**, select the file and check the player number, step count and trainer progress. Confirm to replace the selected adventure. Choose **Continue** and check your team. The other player’s slot stays intact.
 
-Import needs browser storage and Web Locks. Resolve any save warning first. If only one copy survived, choose **Continue**, press **P** on the trail to repair the pair, then save and exit. The transfer file works between the hosted and downloadable browser editions. It does not transfer a Cardputer save.
+Import needs browser storage and Web Locks. If only one copy survived, choose **Continue**, press **P** on the trail to repair the pair, then save and exit. If both copies are damaged, choose **Import save** at the title and confirm replacement only after checking the backup details. The transfer file works between the hosted and downloadable browser editions. It does not transfer a Cardputer save.
 
 The original 0.3.3 release download predates these buttons. To try moving an older local save, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
 
@@ -176,9 +176,6 @@ The game uses the Chess project's ESP-NOW transport and adapts its session authe
 ## Known issues in 0.3.3
 
 - If one player loses contact while comparing codes, the other board can keep showing the old code. Cancel with **K** on both boards and pair again.
-- If you tune a signal box in another browser tab, **Continue** can still point to the completed box. Press **M → 1 → Enter** to follow the story again.
-- The browser keypad still offers hints and lamp controls after **TUNED!**. Press **Enter** to return to the trail.
-- Before your first catch, the story arrow points to tall grass even if Nell sends you to Pico. To challenge Pico right away, walk one step south from camp and press **Enter**.
 
 ## Deploy to Vercel
 

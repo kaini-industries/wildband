@@ -14,6 +14,7 @@ const MAP=15, CHALLENGE=16, PRIZE=17, TUNE=18, JOURNAL=19;
 function element() {
   return {
     classList: {add(){},remove(){},toggle(){}}, setAttribute(){}, append(){}, blur(){},
+    addEventListener(name,fn){this[name]=fn},
     querySelector: element, querySelectorAll: ()=>[element(),element()], setPointerCapture(){},
     getContext: ()=>({
       createImageData: ()=>({data:new Uint8Array(240*135*4)}), putImageData(){}
@@ -63,6 +64,7 @@ async function tab(store, seed=1, support=true, setup) {
     await new Promise(resolve=>setTimeout(resolve,10));
   assert.ok(vm.runInContext('ready',c),'Game startup timed out');
   const ports=vm.runInContext('ports',c);
+  for(const port of ports)port.canvas.focus=()=>port.unit.focusin();
   const page=(i=0)=>c.Module._wb_page(i);
   // The map's top 14 rows contain the fixed status bar and NO SAVE badge.
   const status=()=>Buffer.from(ports[0].image.data.subarray(0,14*240*4));
@@ -82,10 +84,17 @@ async function tab(store, seed=1, support=true, setup) {
     for(const key of chars){if(!burst)enqueue(key);await tick()}
     return page();
   };
+  const down=(element,pointerId=0)=>element.onpointerdown({button:0,pointerId,clientX:20,clientY:22});
+  const up=(element,pointerId=0,hit=element)=>{
+    c.document.elementFromPoint=()=>hit;
+    element.onpointerup({pointerId,clientX:20,clientY:22,offsetX:20,offsetY:22});
+  };
   const tap=(key,i=0)=>{
     const button=ports[i].buttons[key];
     assert.ok(!button.disabled && !button.hidden,'inactive touch button '+key);
-    if(button.onpointerdown)button.onpointerdown({button:0,pointerId:1});
+    down(button);
+    up(button);
+    // WebKit follows touch ID 0 with a mouse click using ID 1.
     button.onclick({detail:1,pointerId:1});
   };
   const hide=async hidden=>{
@@ -94,7 +103,7 @@ async function tab(store, seed=1, support=true, setup) {
     await settle();
   };
   await tick();
-  return {c,ports,control,keys,tap,tick,enqueue,hide,page,status};
+  return {c,ports,control,keys,tap,down,up,tick,enqueue,hide,page,status};
 }
 
 async function catchFirst(a) {
@@ -148,7 +157,12 @@ async function dawnChorus() {
                'wwwwaaawwwwwaaaaaaaawaaaaaaasa','dssdddddddwwddwwwwwddwdddddds'];
   for(const [box,road] of roads.entries()){
     await b.keys('m5\nm'+(2+box)+'\n');
+    const tracking=await tab(store);
+    await tracking.keys('\nm'+(2+box)+'\nk4\n');
+    const other=box<2?await tab(store):null;
+    if(other)await other.keys('\nm'+(3+box)+'\nk4\n');
     assert.equal(await b.keys(road+'\n'),TUNE);
+    assert.equal(b.ports[0].buttons[105].disabled,false);
     for(let i=1;i<=6;i++) assert.equal(b.ports[0].buttons[48+i].disabled,i>4+box);
     const writes=store.writes;
     for(let i=0;i<4+box && store.writes===writes;i++){
@@ -158,6 +172,19 @@ async function dawnChorus() {
       await b.tick();
     }
     assert.equal(store.writes,writes+1,'box completion checkpoint');
+    for(let visit=0;visit<2;visit++){
+      if(visit)assert.equal(await b.keys('\n\n'),TUNE);
+      for(const k of [49,50,51,52,53,54,105])assert.equal(b.ports[0].buttons[k].disabled,true);
+      for(const k of [10,107])assert.equal(b.ports[0].buttons[k].disabled,false);
+      assert.match(vm.runInContext('tip.innerHTML',b.c),/tuned.*Enter or Back/);
+    }
+    assert.equal(await tracking.keys('\nm'),MAP);
+    assert.equal(tracking.ports[0].selected,0,'drop a target completed in another tab');
+    if(other){
+      assert.equal(await other.keys('\nm'),MAP);
+      assert.equal(other.ports[0].selected,box+2,'preserve an unfinished target');
+    }
+    assert.equal(store.writes,writes+1);
     assert.equal(await b.keys('\n'),WORLD);
   }
 }
@@ -193,8 +220,7 @@ async function inputs() {
 async function pointerTransitions(){
   const a=await tab(origin(),192);
   const port=a.ports[0], enter=port.buttons[10];
-  const down=element=>element.onpointerdown({button:0,pointerId:7});
-  const up=element=>element.onclick({detail:1,pointerId:7});
+  const {down,up}=a;
   const ignored=async()=>{
     assert.equal(port.queue.length,0,'an earlier pointer gesture crossed a transition');
     await a.tick();
@@ -217,15 +243,63 @@ async function pointerTransitions(){
   await a.tick(200);
   up(enter);await ignored();
   port.canvas.clientWidth=240;port.canvas.clientHeight=135;
+  up(port.canvas);
   port.canvas.onclick({detail:1,pointerId:7,offsetX:30,offsetY:109});
   assert.equal(port.queue.length,0,'stale canvas tap');
   down(enter);await a.hide(true);await a.hide(false);up(enter);await ignored();
-  down(enter);enter.onpointercancel();up(enter);await ignored();
+  down(enter);enter.onpointercancel({pointerId:0});up(enter);await ignored();
   // Keyboard/assistive activation does not have a pointerdown event.
   port.buttons[51].onclick({detail:0});await a.tick();
   assert.equal(port.selected,2);
   enter.onclick({detail:0});await a.tick();
   assert.equal(enter.disabled,true,'fresh activation should still resolve Burst');
+}
+
+async function playerGestures(){
+  const store=origin(), a=await tab(store);
+  a.c.showBoth(true);
+  const [one,two]=a.ports;
+  const active=()=>vm.runInContext('active',a.c);
+  const enter=two.buttons[10];
+  a.down(two.canvas);
+  assert.equal(active(),0,'starting a scroll changed the selected save');
+  two.canvas.onpointercancel({pointerId:0});
+  a.up(two.canvas);
+  a.down(two.canvas);
+  a.c.window.scrollY=180;
+  a.up(two.canvas);
+  a.down(enter);
+  enter.onpointermove({pointerId:0,clientX:20,clientY:100});
+  a.up(enter);
+  a.down(enter);a.up(enter,0,null);
+  a.down(enter);a.up(enter,1);
+  enter.onlostpointercapture({pointerId:0});
+  a.up(enter);
+  assert.equal(active(),0,'cancelled gestures selected the other player');
+  assert.equal(two.queue.length,0);
+
+  two.canvas.focus();
+  assert.equal(active(),1);
+  await a.keys('2\n');
+  assert.equal(a.page(),HOME);
+  assert.equal(a.page(1),1,'keyboard shortcuts follow focused display');
+  a.tap(10);
+  assert.equal(one.queue.length,1,'compatibility click duplicated the touch');
+  assert.equal(await a.tick(),STARTER);
+  a.tap(10);
+  assert.equal(await a.tick(),WORLD);
+  const up=one.buttons[130],down=one.buttons[131];
+  a.down(up,4);await a.tick(130);
+  a.down(down,5);await a.tick(100);
+  a.up(up,4);
+  up.onlostpointercapture({pointerId:4});
+  two.canvas.focus();
+  for(let n=0;n<4;++n)await a.tick(150);
+  assert.equal(active(),1,'a held arrow stole focus');
+  a.up(down,5);
+  assert.equal(one.hold,null);
+  a.tap(105);await a.tick();
+  assert.equal(record(store).readUInt32LE(24),5,'releasing Up stopped Down');
 }
 
 async function refreshTitle(){
@@ -274,8 +348,10 @@ async function suspendedDuel(hidden) {
   const both=page=>assert.deepEqual([a.page(),a.page(1)],[page,page]);
   const wait=async frames=>{for(let n=0;n<frames;n++)await a.tick()};
   const pair=async(left,right=left)=>{
-    a.tap(left.charCodeAt(0),0);
-    a.tap(right.charCodeAt(0),1);
+    // A pair of simultaneous touches can produce releases without clicks.
+    const keys=[a.ports[0].buttons[left.charCodeAt(0)],a.ports[1].buttons[right.charCodeAt(0)]];
+    for(const i of [0,1])a.down(keys[i],i);
+    for(const i of (hidden?[0,1]:[1,0]))a.up(keys[i],i);
     await a.tick();
   };
   await pair('3','4');await pair('\n');
@@ -287,10 +363,10 @@ async function suspendedDuel(hidden) {
   a.tap(10,0);await wait(5);
   assert.ok(enter.disabled && a.ports[0].buttons[52].disabled,'move locked');
   assert.ok(!a.ports[0].buttons[107].disabled && !a.ports[0].buttons[105].disabled);
-  enter.onpointerdown({button:0,pointerId:2});
+  a.down(enter,2);
   a.tap(10,1);await wait(78);
   assert.equal(enter.disabled,false);
-  enter.onclick({detail:1,pointerId:2});await a.tick();
+  a.up(enter,2);await a.tick();
   assert.equal(enter.disabled,false,'a pointer held during move lock committed on the next turn');
   for(let round=2;round<=9;round++){
     await pair('1');await pair('\n');await wait(78);
@@ -481,9 +557,9 @@ async function repeatFocus(){
     const event=repeat=>a.c.document.keydown({key,repeat,preventDefault(){},target:{matches:()=>false}});
     event(false);await a.tick(175);
     event(true);await a.tick(175);
-    a.ports[1].unit.onpointerdown();
+    a.ports[1].canvas.focus();
     for(let n=0;n<3;n++){event(true);await a.tick(175)}
-    a.ports[0].unit.onpointerdown();
+    a.ports[0].canvas.focus();
     event(true);await a.tick(175);
     a.c.document.keyup({key});
     for(const i of [0,1]){a.tap(105,i);await a.tick()}
@@ -603,6 +679,7 @@ async function upgrade() {
 module.exports={tab,origin,record,versioned};
 if(require.main===module)(async()=>{
   await pointerTransitions();
+  await playerGestures();
   await refreshTitle();
   await confirmationControls();
   await repeatFocus();

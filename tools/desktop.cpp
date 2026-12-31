@@ -64,9 +64,11 @@ int wb_save(int i) { return games[i&1]->checkpoint(); }
 int wb_dirty(int i) { return games[i&1]->dirty(); }
 #if defined(__EMSCRIPTEN__)
 EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
-EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return games[i&1]->exportJourney(transfer); }
-EMSCRIPTEN_KEEPALIVE int wb_import(int i, int commit) {
-    return int(games[i&1]->importJourney(transfer, commit != 0));
+EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }
+EMSCRIPTEN_KEEPALIVE int wb_pending_save(int i) { return int(games[i&1]->pendingSave()); }
+EMSCRIPTEN_KEEPALIVE int wb_reload_save(int i) { return games[i&1]->reloadJourney(); }
+EMSCRIPTEN_KEEPALIVE int wb_import(int i, int mode) {
+    return int(games[i&1]->importJourney(transfer, mode == 1 || mode == 2, mode == 2));
 }
 #endif
 void wb_skipped(int i) { games[i&1]->saveSkipped(); }

@@ -16,16 +16,17 @@ async function open(store=origin(),support=true){
     c.alert=msg=>{ui.notice=msg};
     c.confirm=msg=>{ui.question=msg;return ui.accept};
   });
-  async function save(){
-    ui.download=null;
+  async function save(expected=true){
+    ui.download=ui.question=null;
     controls['Export save'].onclick();
+    if(!expected)return assert.equal(ui.download,null,'cancelled export produced a file');
     assert.ok(ui.download,ui.notice);
     return Buffer.from(await ui.download.arrayBuffer());
   }
   async function load(bytes){
     ui.notice=ui.question=null;
     controls.file.onchange=null;
-    controls['Import save'].onclick();
+    await controls['Import save'].onclick();
     if(controls.file.onchange){
       controls.file.files=[new Blob([bytes])];
       await controls.file.onchange();
@@ -33,7 +34,86 @@ async function open(store=origin(),support=true){
     assert.deepEqual(store.lockErrors,[]);
     return ui.notice;
   }
-  return {...game,save,load,store,ui};
+  return {...game,save,load,store,ui,controls};
+}
+
+async function conflictingAdventures(){
+  const other=await open();
+  await other.keys('\n2\n');
+  const replacement=await other.save();
+  for(const edited of [false,true]){
+    const a=await open();
+    await a.keys('\n4\naap');
+    const b=await open(a.store);
+    assert.match(await b.load(replacement),/save imported/);
+    if(edited)await a.keys('a');
+    const local=await a.save();
+    assert.equal(local[11],3);
+    assert.equal(local.readUInt32LE(24),edited?3:2);
+    const shared=new Map(a.store.records);
+    assert.equal(await a.keys('k4\n\n'),0,'Leave unsaved');
+    assert.deepEqual(await a.save(),local,'title must keep the adventure that failed to save');
+    assert.equal(await a.keys('\n'),9);
+    assert.deepEqual(await a.save(),local,'Continue must match Export');
+    assert.equal(await a.keys('k4\n\n'),0);
+    a.ui.accept=false;
+    await a.load(replacement);
+    assert.match(a.ui.question,/another tab[\s\S]*Export save first[\s\S]*reloads the shared save/);
+    assert.deepEqual(await a.save(),local,'cancelled reload lost the old adventure');
+    a.ui.accept=true;
+    a.control.unreadable=true;
+    assert.match(await a.load(local),/still in memory/);
+    assert.deepEqual(await a.save(),local,'failed reload lost the old adventure');
+    a.control.unreadable=false;
+    assert.match(await a.load(local),/Shared save loaded/);
+    assert.deepEqual(await a.save(),replacement);
+    assert.deepEqual(a.store.records,shared,'conflict resolution wrote without an import');
+    assert.match(await a.load(local),/save imported/);
+    assert.deepEqual(await b.save(),local,'explicit restore did not persist');
+  }
+}
+
+async function readFailures(file,advanced){
+  const old=await open();
+  await old.load(file);
+  const other=await open(old.store);
+  await other.load(advanced);
+  old.control.unreadable=true;
+  old.ui.accept=false;
+  await old.save(false);
+  assert.match(old.ui.question,/Player 1[\s\S]*1 step · 0 of 9 trainers[\s\S]*retry/);
+  old.control.unreadable=false;
+  assert.deepEqual(await old.save(),advanced,'retry should use the newer save');
+  old.control.unreadable=true;
+  old.ui.accept=true;
+  assert.deepEqual(await old.save(),file,'the memory copy must remain exportable');
+  assert.match(old.ui.question,/copy in memory may be older/);
+}
+
+async function damagedDestination(file,advanced){
+  const store=origin();
+  for(const key of ['wildband.trail0a','wildband.trail0b'])store.records.set(key,'broken');
+  const a=await open(store), b=await open(store);
+  a.ui.accept=false;
+  await a.load(file);
+  assert.match(a.ui.question,/Neither save copy for Player 1[\s\S]*replaces both copies/);
+  assert.equal(store.writes,0);
+  a.ui.accept=true;
+  a.control.delay=true;
+  const pending=a.load(file);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(await b.load(advanced),/save imported/);
+  assert.equal(store.writes,2);
+  a.control.release();
+  assert.match(await pending,/changed in another tab/);
+  assert.deepEqual(await a.save(),advanced);
+  assert.equal(store.writes,2,'stale restore replaced another tab’s repair');
+  store.records.set('wildband.trail0a','broken');
+  store.records.set('wildband.trail0b','broken');
+  const c=await open(store);
+  store.records.set('wildband.trail0b',versioned(file,5));
+  assert.match(await c.load(file),/newer save format/);
+  assert.equal(store.writes,2,'restore overwrote a future version');
 }
 
 (async()=>{
@@ -71,9 +151,20 @@ async function open(store=origin(),support=true){
 
   await source.keys('a');
   const advanced=await source.save();
+  const titleItems=game=>Buffer.from(game.ports[0].image.data.subarray(73*240*4,119*240*4));
+  const emptyTitle=titleItems(oldTab);
   assert.match(await oldTab.load(advanced),/changed in another tab/);
   assert.equal(target.store.writes,2,'stale title replaced a newer save');
   const fresh=await open(target.store);
+  await oldTab.tick();
+  assert.notDeepEqual(titleItems(oldTab),emptyTitle,'conflict left New story visible');
+  assert.deepEqual(titleItems(oldTab),titleItems(fresh),'stale title must now show Continue');
+  // Verify the shared adventure was already loaded before Continue.
+  oldTab.control.unreadable=true;
+  assert.equal(await oldTab.keys('\n'),9);
+  assert.deepEqual(await oldTab.save(),file);
+  oldTab.control.unreadable=false;
+  await oldTab.keys('k4\n');
   fresh.ui.accept=false;
   await fresh.load(advanced);
   assert.equal(target.store.writes,2);
@@ -83,10 +174,12 @@ async function open(store=origin(),support=true){
   assert.deepEqual(await oldTab.save(),advanced,'clean titles export the newest checkpoint');
 
   fresh.c.showBoth(true);fresh.c.focusBoard(1);
+  for(const action of ['Import save','Export save'])assert.match(fresh.controls[action].textContent,/P2$/);
   assert.match(await fresh.load(file),/Player 2 save imported/);
   assert.equal(record(target.store,'1b')[3],1);
   assert.deepEqual(record(target.store,'1b').subarray(8,28),file.subarray(8,28));
   fresh.c.focusBoard(0);
+  for(const action of ['Import save','Export save'])assert.match(fresh.controls[action].textContent,/P1$/);
   assert.deepEqual(await fresh.save(),advanced,'Player 2 changed Player 1');
 
   const interrupted=await open();
@@ -118,5 +211,8 @@ async function open(store=origin(),support=true){
   await offline.keys('k4\n\n');
   assert.equal(offline.page(),0);
   assert.match(await offline.load(file),/unsaved progress/,'unsaved title should reject import');
-  console.log('Save transfer passed: round trips, both slots, corruption, stale tabs, lock failure and offline play.');
+  await conflictingAdventures();
+  await readFailures(file,advanced);
+  await damagedDestination(file,advanced);
+  console.log('Save transfer passed: both slots, conflict recovery, damaged saves, failed reads, locks and offline play.');
 })().catch(error=>{console.error(error);process.exitCode=1});

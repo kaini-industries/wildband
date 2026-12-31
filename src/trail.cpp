@@ -14,7 +14,12 @@ const char* Game::saveMessage() const {
     case WriteSave::Missing: return "Save records missing.";
     case WriteSave::Damaged: return "Save records damaged.";
     case WriteSave::BackupOnly: return "Only the backup remains.";
-    case WriteSave::Conflict: return "Save changed. Restart game.";
+    case WriteSave::Conflict:
+#if defined(__EMSCRIPTEN__)
+        return "Save changed. Export first.";
+#else
+        return "Save changed. Restart game.";
+#endif
     case WriteSave::ReadError: return "Read failed. Retry save.";
     case WriteSave::WriteError: return "Write failed. Retry save.";
     case WriteSave::Busy: return "Save skipped. Try again.";
@@ -96,10 +101,11 @@ void Game::toWorld(const char* message) {
 }
 
 void Game::enterTrail() {
+    const bool keep = keepTrip();
     exitUnsaved_ = false;
     // Another tab may have saved since this title opened. Never replace
     // unsaved play, or trade a restorable checkpoint for its backup.
-    if (!dirty_) {
+    if (!keep) {
         saved_ = refreshSave(slot_, trip_, revision_);
         write_ = WriteSave::Saved;
         if (saved_ == ReadSave::Newer) {
@@ -114,6 +120,9 @@ void Game::enterTrail() {
         }
     }
     if (caught(trip_)) {
+        // The target lives in this tab. A checkpoint loaded from another
+        // tab can already include the upgrade we're still looking for.
+        if (tracking_ && (trip_.caches & (1 << (tracking_-1)))) tracking_ = 0;
         // Leave a surviving checkpoint untouched until an explicit save or
         // a gameplay change. Another tab may still have the lost progress.
         const bool recovered = saved_ == ReadSave::Recovered;

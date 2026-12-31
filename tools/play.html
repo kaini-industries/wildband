@@ -254,24 +254,35 @@ fullscreen.onclick=async e=>{
   }
 };
 document.addEventListener('fullscreenchange',()=>setExpanded(!!document.fullscreenElement));
-// A button can change meaning between pointer down and click. In particular
-// a disabled button can be enabled by the time a mouse or finger is lifted.
+// Overlapping touches may generate no clicks, and WebKit can synthesize a
+// mouse click with a different ID. Complete each action on its own release.
 function bindAction(port,element,action){
-  let start=null;
+  const contacts=new Map();
+  const enabled=()=>ready && !paused && !document.hidden &&
+    !port.unit.hidden && !element.hidden && !element.disabled;
   element.onpointerdown=e=>{
-    start=e.button===0 && !element.disabled && !paused && !document.hidden
-      ? {revision:port.revision,id:e.pointerId} : null;
+    if(e.button!==0 || !enabled())return;
+    element.setPointerCapture(e.pointerId);
+    contacts.set(e.pointerId,{revision:port.revision,x:e.clientX,y:e.clientY,scroll:window.scrollY});
   };
-  element.onpointercancel=()=>{start=null};
-  element.onclick=e=>{
-    const down=start;
-    start=null;
-    if(element.disabled)return;
-    // Keyboard and assistive activation send clicks without a pointer.
-    if(e.detail && (!down || down.revision!==port.revision ||
-        (e.pointerId!=null && down.id!==e.pointerId)))return;
+  const dragged=(start,e)=>start.scroll!==window.scrollY ||
+    Math.hypot(start.x-e.clientX,start.y-e.clientY)>12;
+  element.onpointermove=e=>{
+    const start=contacts.get(e.pointerId);
+    if(start && dragged(start,e))contacts.delete(e.pointerId);
+  };
+  element.onlostpointercapture=element.onpointercancel=e=>contacts.delete(e.pointerId);
+  element.onpointerup=e=>{
+    const start=contacts.get(e.pointerId);
+    contacts.delete(e.pointerId);
+    // Don't carry a press across an animation, a changed move or a drag.
+    if(!start || !enabled() || start.revision!==port.revision || dragged(start,e))return;
+    if(document.elementFromPoint(e.clientX,e.clientY)!==element)return;
+    port.canvas.focus({preventScroll:true});
     action(e);
   };
+  // Keyboard and assistive activation send clicks without a pointer.
+  element.onclick=e=>{if(!e.detail && enabled())action(e)};
 }
 const ports=[0,1].map(i=>{
   const unit=document.createElement('section');
@@ -287,12 +298,15 @@ const ports=[0,1].map(i=>{
     b.type='button';b.textContent=icon;b.hidden=true;
     b.setAttribute('aria-label','Player '+(i+1)+' '+name);
     b.onpointerdown=e=>{
-      if(e.button!==0)return;
+      if(e.button!==0 || b.disabled || b.hidden || unit.hidden || paused || document.hidden)return;
       b.setPointerCapture(e.pointerId);
+      canvas.focus({preventScroll:true});
       press(i,key);
-      port.hold={key,next:performance.now()+320};
+      port.hold={id:e.pointerId,key,next:performance.now()+320};
     };
-    b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>{port.hold=null;b.blur()};
+    b.onlostpointercapture=b.onpointerup=b.onpointercancel=e=>{
+      if(port.hold?.id===e.pointerId)port.hold=null;
+    };
     b.onclick=e=>{if(!e.detail)press(i,key)};
     rows[0].append(b);
     port.buttons[key]=b;
@@ -301,11 +315,13 @@ const ports=[0,1].map(i=>{
     const b=document.createElement('button');
     b.type='button';b.textContent=title;b.setAttribute('aria-label','Player '+(i+1)+' '+title);
     if(key===10)b.className='ok';
-    bindAction(port,b,e=>{if(e.detail)b.blur();press(i,port.page===9 && key===105 ? 112 : key)});
+    bindAction(port,b,()=>press(i,port.page===9 && key===105 ? 112 : key));
     rows[(key>=49&&key<=54)||key===109?0:1].append(b);
     port.buttons[key]=b;
   }
-  unit.onfocusin=unit.onpointerdown=()=>focusBoard(i);
+  // Mouse focus normally happens on down, before we know if this is a tap.
+  unit.onmousedown=e=>e.preventDefault();
+  unit.addEventListener('focusin',()=>focusBoard(i));
   bindAction(port,canvas,e=>{
     if(!ready || port.overlay || port.waiting>=LOCKED || (port.waiting===SYNC && port.page!==5))return;
     const x=(e.offsetX/canvas.clientWidth)*240,y=(e.offsetY/canvas.clientHeight)*135;
@@ -316,8 +332,8 @@ const ports=[0,1].map(i=>{
     if([2,8,10].includes(page) && x>=3 && x<130 && y>=20 && y<96)digit=1+Math.min(2,Math.floor((x-3)/42))+3*(y>=58);
     if((page===5 || page===12) && y>=86 && y<121)digit=1+(x>=120)+2*(y>=104);
     if(page===15 && x>=139 && x<236 && y>=18 && y<102)digit=1+Math.floor((y-18)/14);
-    if(page===18 && x>=12 && x<228 && y>=42 && y<88){
-      const n=Module._wb_lamps(i);
+    if(page===18 && port.lamps && x>=12 && x<228 && y>=42 && y<88){
+      const n=port.lamps;
       digit=Math.min(n,1+Math.floor((x-12)/Math.floor(216/n)));
     }
     if(digit>0)press(i,48+digit);
@@ -325,13 +341,10 @@ const ports=[0,1].map(i=>{
   return port;
 });
 function focusBoard(i){
-  if(active!==i){
-    heldDirections.clear();
-    ports[active].hold=null;
-    ++ports[active].revision;
-  }
+  if(active!==i)heldDirections.clear();
   active=i;
   ports.forEach((p,n)=>p.unit.classList.toggle('active',n===i));
+  if(typeof updateTransferPlayer==='function')updateTransferPlayer(i);
 }
 function showBoth(on){
   dual=on;
@@ -359,7 +372,9 @@ function hint(){
        (ports[0].buttons[105].disabled?'':' Try I for Assist.')+
        (ports[0].buttons[116].disabled?'':' Use T to change partners.'),
     17:'<strong>Enter continues or retries the duel.</strong> K returns to the trail.',
-    18:'<strong>Light every lamp.</strong> Enter flips a switch and its neighbors. Press I for a hint, then Enter to use it.',
+    18:ports[0].lamps
+      ? '<strong>Light every lamp.</strong> Enter flips a switch and its neighbors. Press I for a hint, then Enter to use it.'
+      : '<strong>Signal box tuned.</strong> Press Enter or Back to return to the trail.',
     19:'<strong>Choose a goal with 1–6.</strong> K opens the map again. After your final win you can replay the ending on page 6.',
     20:'<strong>The tower is back on air.</strong> Press Enter to keep exploring and take on the tower encore.'
   };
@@ -371,9 +386,9 @@ function hint(){
 }
 showBoth(false);
 toggle.onclick=e=>{if(e.detail)toggle.blur();showBoth(!dual)};
-function press(i,key){
+function press(i,key,repeat=false){
   if(!ready || ports[i].page===undefined || paused || document.hidden)return;
-  focusBoard(i);
+  if(!repeat && active!==i)focusBoard(i);
   if(ports[i].queue.length<4)ports[i].queue.push(key);
   const b=ports[i].buttons[key];
   if(b){b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),90)}
@@ -478,7 +493,7 @@ function render(ms){
     const p=ports[i];
     if(p.pending)continue;
     if(p.hold && p.page===9 && ms>=p.hold.next && (dual || i===0)){
-      press(i,p.hold.key);p.hold.next=ms+140;
+      press(i,p.hold.key,true);p.hold.next=ms+140;
     }
     if(p.queue.length)withSlot(i,()=>{
       if(performance.now()-ms>=sleepGap)cancelInput(p);
@@ -491,7 +506,8 @@ function frame(i,ms){
   const p=ports[i];
   const ptr=Module._wb_frame(i,ms|0,p.queue.shift()||0)>>>1;
   const page=Module._wb_page(i), overlay=Module._wb_overlay(i), waiting=Module._wb_waiting(i);
-  const selected=Module._wb_selected(i), changed=p.page!==page || p.overlay!==overlay || p.waiting!==waiting;
+  const lamps=page===18?Module._wb_lamps(i):0;
+  const selected=Module._wb_selected(i), changed=p.page!==page || p.overlay!==overlay || p.waiting!==waiting || p.lamps!==lamps;
   // The queue belongs to the previous controls, including same-page
   // changes such as lead → reserve, overlays and the end of a turn.
   // Walking also gates one controller poll, but keeps the map controls.
@@ -504,10 +520,11 @@ function frame(i,ms){
     p.page=page;
     p.overlay=overlay;
     p.waiting=waiting;
+    p.lamps=lamps;
     if(!dual && i===0 && page===4)showBoth(true);
     const walking=page===9;
     const animating=waiting===ANIMATING;
-    const count=overlay || waiting>=LOCKED?0:page===18?Module._wb_lamps(i):[4,3,6,0,0,4,0,0,6,0,6,4,4,0,0,6,0,0,0,6,0][page];
+    const count=overlay || waiting>=LOCKED?0:page===18?lamps:[4,3,6,0,0,4,0,0,6,0,6,4,4,0,0,6,0,0,0,6,0][page];
     p.hold=null;
     p.rows[0].classList.toggle('arrows',walking);
     for(let n=1;n<=6;n++){
@@ -525,7 +542,7 @@ function frame(i,ms){
     }
     p.buttons[107].disabled=page===0 || animating;
     p.buttons[10].disabled=!!waiting && !overlay;
-    p.buttons[105].disabled=animating || (overlay?overlay!==ROSTER:page===16?!Module._wb_assist(i):![0,5,9,15,18].includes(page));
+    p.buttons[105].disabled=animating || (overlay?overlay!==ROSTER:page===16?!Module._wb_assist(i):page===18?!lamps:![0,5,9,15].includes(page));
     p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay || ![6,9,10,11,13].includes(page);
     if(i===0)hint();
   }
