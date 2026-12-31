@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {tab,origin,record,versioned}=require('./browser.cjs');
 
-async function open(store=origin(),support=true){
+async function open(store=origin(),support=true,beforeFrame){
   const controls={},ui={accept:true};
   const game=await tab(store,1,support,c=>{
     const create=c.document.createElement, query=c.document.querySelector;
@@ -10,7 +10,11 @@ async function open(store=origin(),support=true){
     actions.append=b=>{controls[b.textContent || b.type]=b};
     c.document.querySelector=s=>s==='#webActions'?actions:query(s);
     c.document.body=create();
-    c.document.createElement=tag=>({...create(tag),click(){},remove(){}});
+    c.document.createElement=tag=>({...create(tag),click(){if(tag==='input')ui.picked=true},remove(){}});
+    if(beforeFrame)c.requestAnimationFrame=()=>{
+      c.requestAnimationFrame=()=>{};
+      beforeFrame(c,controls);
+    };
     c.Blob=Blob;
     c.URL=class extends URL {static createObjectURL(blob){ui.download=blob;return 'blob:test'}};
     c.alert=msg=>{ui.notice=msg};
@@ -37,6 +41,55 @@ async function open(store=origin(),support=true){
   return {...game,save,load,store,ui,controls};
 }
 
+async function transferControls(file){
+  const actions=['Export save','Import save'];
+  let checked=false;
+  const game=await open(origin(),true,(c,controls)=>{
+    // The runtime is loaded, but no playable frame has arrived yet.
+    c.showBoth(true);
+    for(const i of [0,1,0]){
+      c.focusBoard(i);
+      for(const name of actions)assert.equal(controls[name].disabled,true);
+    }
+    checked=true;
+  });
+  assert.ok(checked);
+  const {controls,ui,c,down,up}=game;
+  for(const name of actions)assert.equal(controls[name].disabled,false);
+  for(const i of [0,1]){
+    c.focusBoard(i);
+    assert.match(await game.load(file),/save imported/);
+  }
+  for(const name of actions){
+    const button=controls[name];
+    ui.download=null;ui.picked=false;
+    const release=id=>{
+      up(button,id);
+      button.onclick({detail:1,pointerId:1}); // May differ from the touch ID.
+    };
+    for(const id of [1,7]){
+      c.focusBoard(0);
+      down(button,id);
+      c.focusBoard(1);
+      if(id===7)c.focusBoard(0); // Returning to the first player must not revive it.
+      release(id);
+      down(button,id);
+      button.onpointercancel({pointerId:id});
+      release(id);
+      assert.equal(ui.download,null);
+      assert.equal(ui.picked,false);
+    }
+    c.focusBoard(1);
+    for(const keyboard of [false,true]){
+      ui.download=null;ui.picked=false;
+      if(keyboard)button.onclick({detail:0});
+      else{down(button,7);release(7)}
+      if(name==='Export save')assert.equal(Buffer.from(await ui.download.arrayBuffer())[3],1);
+      else assert.equal(ui.picked,true);
+    }
+  }
+}
+
 async function conflictingAdventures(){
   const other=await open();
   await other.keys('\n2\n');
@@ -52,10 +105,15 @@ async function conflictingAdventures(){
     assert.equal(local.readUInt32LE(24),edited?3:2);
     const shared=new Map(a.store.records);
     assert.equal(await a.keys('k4\n'),14);
+    assert.match(a.ports[0].spoken.textContent,/Exit unsaved.*Save changed.*Enter Leave unsaved.*K Retry menu/);
     assert.deepEqual(await a.save(),local,'conflict warning must allow Export');
     assert.equal(await a.keys('k'),11);
     assert.deepEqual(await a.save(),local,'retry menu must allow Export');
     assert.equal(await a.keys('4\n\n'),0,'Leave unsaved');
+    assert.match(a.ports[0].spoken.textContent,/Unsaved game in memory.*Continue/);
+    await a.keys('2');
+    assert.match(a.ports[0].spoken.textContent,/Unsaved game in memory.*CPU duel/);
+    await a.keys('1');
     assert.deepEqual(await a.save(),local,'title must keep the adventure that failed to save');
     assert.equal(await a.keys('\n'),9);
     assert.deepEqual(await a.save(),local,'Continue must match Export');
@@ -92,6 +150,57 @@ async function readFailures(file,advanced){
   old.ui.accept=true;
   assert.deepEqual(await old.save(),file,'the memory copy must remain exportable');
   assert.match(old.ui.question,/copy in memory may be older/);
+}
+
+async function savePrompts(file,other){
+  for(const i of [0,1]){
+    const slot='wildband.trail'+i;
+    for(const [issue,message,action] of [
+      ['offline',/Storage offline.*last this session/i,'Play unsaved'],
+      ['damaged',/Damaged save.*starter replaces/i,'Choose starter'],
+      ['newer',/Newer save.*unchanged/i,'Back to title']
+    ]){
+      const store=origin();
+      const fixture=Buffer.from(file);
+      fixture[3]=i;
+      if(issue!=='offline')
+        for(const suffix of ['a','b'])store.records.set(slot+suffix,issue==='newer'?versioned(fixture,5):'broken');
+      const g=await open(store);
+      if(i){g.c.showBoth(true);g.c.focusBoard(i)}
+      g.control.unreadable=issue==='offline';
+      await g.keys('\n');
+      assert.equal(g.page(i),14);
+      const p=g.ports[i];
+      assert.match(p.spoken.textContent,message);
+      assert.doesNotMatch(p.spoken.textContent,/Progress saved/i);
+      assert.equal(p.buttons[10]['aria-description'],action);
+      assert.match(p.buttons[107]['aria-description'],/Back/);
+      await g.keys('k');
+      assert.equal(p.buttons[10]['aria-description'],'');
+      assert.equal(store.writes,0);
+    }
+    const g=await open();
+    if(i){g.c.showBoth(true);g.c.focusBoard(i)}
+    await g.keys('\n4\naapk4\n');
+    const local=await g.save(),writes=g.store.writes;
+    for(const suffix of ['a','b'])g.store.records.delete(slot+suffix);
+    for(let attempt=0;attempt<2;attempt++){
+      assert.match(await g.load(other),new RegExp('Player '+(i+1)+'.*missing.*Export save.*Continue.*press P.*restore.*exit.*Import save','i'));
+      assert.equal(g.store.writes,writes);
+    }
+    assert.deepEqual(await g.save(),local);
+    await g.keys('\np');
+    const p=g.ports[i];
+    assert.equal(g.page(i),14);
+    assert.match(p.spoken.textContent,/Restore save.*missing.*Enter Restore.*K Cancel/i);
+    await g.keys('k');
+    assert.equal(g.store.writes,writes);
+    await g.keys('p\nk4\n');
+    assert.equal(g.page(i),0);
+    assert.deepEqual(await g.save(),local);
+    assert.match(await g.load(other),/save imported/);
+    assert.deepEqual((await g.save()).subarray(8,28),other.subarray(8,28));
+  }
 }
 
 async function newerDuringPlay(){
@@ -154,6 +263,7 @@ async function damagedDestination(file,advanced){
   assert.equal(file.readUInt32LE(24),1,'export includes unsaved steps');
   assert.equal(source.store.writes,2,'export changed the local save');
   assert.match(await source.load(file),/title screen/);
+  await transferControls(file);
 
   const target=await open(),oldTab=await open(target.store);
   const idleTitle=await open(target.store);
@@ -218,6 +328,8 @@ async function damagedDestination(file,advanced){
   const interrupted=await open();
   interrupted.control.failedKey='wildband.trail0b';
   assert.match(await interrupted.load(file),/one copy/);
+  await interrupted.tick();
+  assert.match(interrupted.ports[0].spoken.textContent,/One copy saved.*Continue.*P/);
   assert.deepEqual(await interrupted.save(),file);
   assert.match(await interrupted.load(advanced),/save warning.*press P/);
   assert.deepEqual(await interrupted.save(),file,'import changed the only surviving checkpoint');
@@ -252,6 +364,7 @@ async function damagedDestination(file,advanced){
   assert.match(await blocked.load(file),/Export save first.*new tab/);
   assert.deepEqual(await blocked.save(),file);
   assert.equal(blocked.store.writes,0);
+  await savePrompts(file,advanced);
   await conflictingAdventures();
   await newerDuringPlay();
   await readFailures(file,advanced);

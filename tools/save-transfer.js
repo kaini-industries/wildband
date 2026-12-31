@@ -5,10 +5,30 @@ var updateTransferPlayer=(()=>{
   if(!actions)return;
   const recordSize=32, TITLE=0, TRAIL=9, MENU=11, SAVE_WARNING=14;
   const buffer=()=>new Uint8Array(Module.HEAPU16.buffer,Module._wb_transfer(),recordSize);
+  let owner=active,press=null;
   function button(label,click){
     const b=document.createElement('button');
-    b.type='button';b.textContent=label;
-    b.onclick=e=>{if(e?.detail)b.blur();return click()};
+    b.type='button';b.textContent=label;b.disabled=true;
+    // Keep the press with its original player. A later synthesized click
+    // can target a relabeled button and may even have a different ID.
+    b.onpointerdown=e=>{
+      if(b.disabled || e.button!==0)return;
+      b.setPointerCapture(e.pointerId);
+      press={button:b,id:e.pointerId};
+    };
+    function release(e){
+      if(press?.button!==b || press.id!==e.pointerId)return false;
+      press=null;
+      return true;
+    }
+    b.onpointercancel=b.onlostpointercapture=release;
+    b.onpointerup=e=>{
+      if(!release(e) || b.disabled || document.elementFromPoint(e.clientX,e.clientY)!==b)return;
+      b.blur();
+      return click();
+    };
+    // Preserve keyboard and assistive activation.
+    b.onclick=e=>{if(e?.detail)b.blur();else if(!b.disabled)return click()};
     actions.append(b);
     return b;
   }
@@ -69,7 +89,7 @@ var updateTransferPlayer=(()=>{
   });
 
   // These values match wb::WriteSave in save.h.
-  const SAVED=0,DAMAGED=2,CONFLICT=3,WRITE_ERROR=5,OFFLINE=7,NEWER=9,PARTIAL=10;
+  const SAVED=0,MISSING=1,DAMAGED=2,CONFLICT=3,WRITE_ERROR=5,OFFLINE=7,BACKUP_ONLY=8,NEWER=9,PARTIAL=10;
   async function resolveConflict(i){
     const player='Player '+(i+1);
     if(!confirm(player+' has unsaved progress. The save changed in another tab.\n\n'+
@@ -120,12 +140,19 @@ var updateTransferPlayer=(()=>{
     if(result===PARTIAL)return alert('Imported one copy. Choose Continue, then press P to finish saving.');
     if(result===CONFLICT)return alert('The save changed in another tab. Nothing was imported. Review the shared save and export it before retrying.');
     if(result===NEWER)return alert('This player has a newer save format. Nothing was imported.');
+    if(result===MISSING || result===BACKUP_ONLY){
+      const reason=result===MISSING?'Save records for '+player+' are missing':player+' has only the previous backup';
+      return alert(reason+'. Nothing was imported. Choose Export save to back up the adventure in this tab. Choose Continue, press P on the trail and confirm the restore. Save and exit, then choose Import save again.');
+    }
     if(result===DAMAGED)return alert('The save became damaged. Export any progress in memory, then reload and import your backup.');
     if(result===undefined)return alert('Save busy. Stay at the title screen and try again.');
     alert('Import could not be verified. Check the current save and any other Wildband tabs before retrying.');
   }
   function label(i){
+    if(owner!==i)press=null;
+    owner=i;
     for(const [b,action] of [[exportButton,'Export save'],[importButton,'Import save']]){
+      b.disabled=ports[i].page===undefined;
       b.textContent=action+' · P'+(i+1);
       b.setAttribute('aria-label',action+' · Player '+(i+1));
     }

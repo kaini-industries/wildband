@@ -114,23 +114,13 @@ void map(Canvas& c,const Journey& j,int selected,uint32_t now) {
 }
 
 void journal(Canvas& c,const Journey& j,int index,uint32_t now) {
-    int peak=0;
-    for (auto lv:j.level) peak=std::max<int>(peak,lv);
-    int boxes=(j.caches&1)+((j.caches>>1)&1)+((j.caches>>2)&1);
-    struct Entry { const char *title,*text,*tip; int score,goal; Color color; };
-    const Entry pages[]={
-        {"First friends","The tower lost its morning chorus.","Catch a friend in the tall grass.",caught(j),2,gold},
-        {"Signal hunt","Eight trainers hold the lost calls.","Follow the gold arrow. ENTER duels.",j.circuit,8,sky},
-        {"Field guide","Each habitat hides two species.","Look in meadow, reeds and ridge.",caught(j),6,mint},
-        {"Tinker","Three boxes power up your team.","Track one with M and choose 2-4.",boxes,3,red},
-        {"Trail master","Train any creature to level 10.","At Lv4 start story duels charged.",peak,10,purple},
-        {"Dawn Chorus","Bring the calls to Dawn's tower.","Beat Dawn and play the encore.",j.circuit,9,gold}
-    };
-    const auto& e=pages[index];
+    constexpr Color colors[]={gold,sky,mint,red,purple,gold};
+    const auto color=colors[index];
+    const auto e=screen::journalEntry(j,index);
     char line[42];
     std::snprintf(line,sizeof line,"%d / 6",index+1);
     heading(c,"RANGER JOURNAL",line);
-    const bool done=e.score>=e.goal;
+    const bool done=e.complete();
     c.fillRect(5,19,230,49,navy);
     if(index==2) {
         for(int n=0;n<Count;++n) {
@@ -140,14 +130,14 @@ void journal(Canvas& c,const Journey& j,int index,uint32_t now) {
     } else {
         for(int i=0;i<12;++i) {
             const int h=3+(i*7+int(now/170))%13;
-            for(int dx : {-1,1}) c.fillRect(119+dx*(18+i*7),53-h/2,3,h,done?e.color:slate);
+            for(int dx : {-1,1}) c.fillRect(119+dx*(18+i*7),53-h/2,3,h,done?color:slate);
         }
-        radio(c,120,49,e.color,now);
+        radio(c,120,49,color,now);
     }
-    center(c,120,22,e.title,e.color,2);
+    center(c,120,22,e.title,color,2);
     center(c,120,73,e.text);
     center(c,120,86,e.tip,ice);
-    meter(c,8,104,152,std::min(e.score,e.goal),e.goal,e.color);
+    meter(c,8,104,152,std::min(e.score,e.goal),e.goal,color);
     std::snprintf(line,sizeof line,"%d / %d",e.score,e.goal);
     center(c,198,103,done?"COMPLETE":line,done?mint:paper);
     if(index==5 && done) {

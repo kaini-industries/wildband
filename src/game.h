@@ -47,6 +47,12 @@ public:
     const Journey& journey() const { return trip_; }
     const Encounter& wild() const { return foe_; }
     WriteSave saveStatus() const { return write_; }
+    // Use the same warning and actions for the framebuffer and accessible text.
+    struct SavePrompt {
+        const char *title, *detail, *reason, *question, *enter, *back;
+        bool startup = false;
+    };
+    SavePrompt savePrompt() const;
     bool dirty() const { return dirty_; }
     bool checkpoint();
     void saveSkipped();

@@ -55,7 +55,7 @@ canvas{display:block;box-sizing:content-box;width:calc(100% - 16px);height:auto;
 .row.arrows button{font-family:system-ui,sans-serif;font-size:23px;user-select:none}
 .row.arrows button:last-child{font:700 16px/1 var(--mono);background:#286660;border-color:#458d80}
 .row button.ok{color:#272631;background:#ff9253;border-color:#ffbd8c;box-shadow:0 4px #a84d2f}
-.row button:disabled{opacity:.55;cursor:default}
+.row button:disabled,#webActions button:disabled{opacity:.55;cursor:default}
 .row button:enabled:active,.row button.hit{transform:translateY(3px);box-shadow:0 1px #132833}
 footer{font-size:14px;line-height:1.45;display:grid;gap:10px;margin-top:6px}
 #tip{margin:0;min-height:3em;color:#c9d7ec;text-shadow:0 1px 3px var(--ground)}
@@ -548,13 +548,20 @@ const optionsByPage={
   18:Array.from({length:6},(_,i)=>'Switch '+(i+1)),
   19:['First friends','Signal hunt','Field guide','Tinker','Trail master','Dawn Chorus']
 };
-function announce(i,p){
-  const context=Module.UTF8ToString(Module._wb_status(i));
-  const options=p.page===0?[context,'CPU duel','Host battle','Join battle']:optionsByPage[p.page];
+function announce(i,p,key){
+  let context=Module.UTF8ToString(Module._wb_status(i));
+  if(p.page===18 && p.lamps){
+    // A hint can pick the switch that was already selected.
+    const k=String.fromCharCode(key).toLowerCase();
+    const action=k==='i'||k==='h'?'Hint selected':key===10||k==='l'||k===' '?'Flipped':'Selected';
+    context=action+' switch '+(p.selected+1)+'. '+context;
+  }
+  const options=p.page===0?[Module._wb_can_continue(i)?'Continue':'New story',
+    'CPU duel','Host battle','Join battle']:optionsByPage[p.page];
   const info=p.buttons[105];
   if(p.page===16 && !info.disabled)info.setAttribute('aria-pressed',String(!!Module._wb_assisting(i)));
   else info.removeAttribute('aria-pressed');
-  let status='Player '+(i+1)+'. '+(p.page===0?'Title':context);
+  let status='Player '+(i+1)+'. '+context;
   let restriction='';
   for(let n=0;n<6;n++){
     const b=p.buttons[49+n], label=b.disabled?'':options?.[n]||'';
@@ -564,16 +571,19 @@ function announce(i,p){
     if(b.choice!==choice)b.setAttribute('aria-description',choice);
     if(b.current!==current)b.setAttribute('aria-current',String(current));
     b.choice=choice;b.current=current;
-    if(current){
+    if(current && p.page!==18 && p.page!==19){
       status+='. Selected '+(n+1)+', '+choice;
       restriction=reason;
     }
   }
-  p.buttons[10].setAttribute('aria-description',restriction);
+  const warning=p.page===14;
+  p.buttons[10].setAttribute('aria-description',warning?Module.UTF8ToString(Module._wb_save_action(i,1)):restriction);
+  p.buttons[107].setAttribute('aria-description',warning?Module.UTF8ToString(Module._wb_save_action(i,0)):'');
   if(p.spoken.textContent!==status)p.spoken.textContent=status;
 }
 function frame(i,ms){
   const p=ports[i];
+  const firstFrame=p.page===undefined;
   const key=p.queue.shift()||0;
   const ptr=Module._wb_frame(i,ms|0,key)>>>1;
   const page=Module._wb_page(i), overlay=Module._wb_overlay(i), waiting=Module._wb_waiting(i);
@@ -584,7 +594,10 @@ function frame(i,ms){
   // Walking also gates one controller poll, but keeps the map controls.
   const transition=changed || (page!==9 && Module._wb_gated(i));
   if(transition)p.queue.length=0;
-  const updateStatus=transition || p.selected!==selected || key || p.refreshStatus;
+  // A peer can confirm while both the lobby page and its controls stay the same.
+  const preparing=page===4 && !!Module._wb_preparing(i);
+  const updateStatus=transition || p.selected!==selected || key || p.refreshStatus || p.preparing!==preparing;
+  p.preparing=preparing;
   if(transition || p.selected!==selected)resetGestures(p);
   p.selected=selected;
   if(changed){
@@ -617,7 +630,7 @@ function frame(i,ms){
     p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay || ![6,9,10,11,13].includes(page);
     if(i===0)hint();
   }
-  if(updateStatus){announce(i,p);p.refreshStatus=false}
+  if(updateStatus){announce(i,p,changed?0:key);p.refreshStatus=false}
   if(i===1&&!dual)return;
   const words=Module.HEAPU16, rgba=p.image.data;
   for(let j=0;j<32400;j++){
@@ -625,6 +638,7 @@ function frame(i,ms){
     rgba[4*j]=(r<<3)|(r>>2);rgba[4*j+1]=(g<<2)|(g>>4);rgba[4*j+2]=(b<<3)|(b>>2);rgba[4*j+3]=255;
   }
   p.ctx.putImageData(p.image,0,0);
+  if(firstFrame && i===active)updateTransferPlayer?.(i);
 }
 var Module={onRuntimeInitialized(){
   Module['wbLocksAvailable']=false;

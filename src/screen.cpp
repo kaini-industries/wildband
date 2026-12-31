@@ -495,6 +495,36 @@ void Game::drawPack(Canvas& c) const {
     foot(c,level?"1-6 Select   ENTER Lead   K Back":"1-6 Select   Not caught   K Back");
 }
 
+Game::SavePrompt Game::savePrompt() const {
+    // Before a journey starts the warning comes from reading storage. No
+    // write has taken place, and write_ can still be set to Saved.
+    if (saved_ == ReadSave::Newer)
+        return {"Newer save","Open this adventure in a newer","version of Wildband.",
+                "Your save is unchanged.","Back to title",nullptr,true};
+    if (!caught(trip_)) {
+        if (saved_ == ReadSave::Unavailable)
+            return {"Storage offline","Cannot access your saved game.","Progress will last this session.",
+                    "Retry by restarting Wildband.","Play unsaved","Back",true};
+        return {"Damaged save","Both save records are unreadable.","Picking a starter replaces the save.",
+                "Start a new adventure?","Choose starter","Back",true};
+    }
+    if (exitUnsaved_) {
+        if (write_ == WriteSave::Partial)
+            return {"One copy saved","Your progress is saved.","The backup could not be verified.",
+                    "Return to the title with one copy?","Return to title","Retry menu"};
+        const bool repair = write_ == WriteSave::Missing || write_ == WriteSave::Damaged ||
+                            write_ == WriteSave::BackupOnly;
+        return {"Exit unsaved?",saveMessage(),
+                repair ? "Use 3 Save to restore the records." : "Your latest changes may be lost.",
+                "Return to the title without saving?","Leave unsaved","Retry menu"};
+    }
+    if (write_ == WriteSave::BackupOnly)
+        return {"Restore save?",saveMessage(),"Keep the backup and restore",
+                "your current adventure from memory?","Restore","Cancel"};
+    return {"Restore save?",saveMessage(),"Use the adventure in memory",
+            "to replace the missing or bad data?","Restore","Cancel"};
+}
+
 void Game::adventureScreen(Canvas& c) const {
     char line[48];
     const auto& j=trip_;
@@ -559,50 +589,17 @@ void Game::adventureScreen(Canvas& c) const {
         return;
     }
     case Page::SaveWarning: {
-        bool blocked=saved_==ReadSave::Unavailable;
+        const auto prompt = savePrompt();
         header(c,"ADVENTURE","SAVE DATA");
-        if(saved_==ReadSave::Newer) {
-            center(c,120,27,"Newer save",orange,2);
-            center(c,120,62,"Open this adventure in a newer");
-            center(c,120,78,"version of Wildband.");
-            center(c,120,96,"Your save is unchanged.",gold);
-            foot(c,"ENTER or K   Back to title");
-            return;
-        }
-        if(caught(j)) {
-            if(exitUnsaved_ && write_==WriteSave::Partial) {
-                center(c,120,27,"One copy saved",orange,2);
-                center(c,120,58,"Your progress is saved.");
-                center(c,120,76,"The backup could not be verified.");
-                center(c,120,96,"Return to the title with one copy?",gold);
-                foot(c,"ENTER Return to title    K Retry menu");
-                return;
-            }
-            center(c,120,27,exitUnsaved_?"Exit unsaved?":"Restore save?",orange,2);
-            center(c,120,58,saveMessage());
-            if(exitUnsaved_) {
-                bool repair=write_==WriteSave::Missing || write_==WriteSave::Damaged ||
-                            write_==WriteSave::BackupOnly;
-                center(c,120,76,repair?"Use 3 Save to restore the records.":"Your latest changes may be lost.");
-                center(c,120,96,"Return to the title without saving?",gold);
-                foot(c,"ENTER Leave unsaved    K Retry menu");
-            } else {
-                if(write_==WriteSave::BackupOnly) {
-                    center(c,120,76,"Keep the backup and restore");
-                    center(c,120,92,"your current adventure from memory?",gold);
-                } else {
-                    center(c,120,76,"Use the adventure in memory");
-                    center(c,120,92,"to replace the missing or bad data?",gold);
-                }
-                foot(c,"ENTER Restore    K Cancel");
-            }
-            return;
-        }
-        center(c,120,27,blocked?"Storage offline":"Damaged save",orange,2);
-        center(c,120,62,blocked?"Cannot access your saved game.":"Both save records are unreadable.");
-        center(c,120,78,blocked?"Progress will last this session.":"Picking a starter replaces the save.");
-        center(c,120,96,blocked?"Retry by restarting Wildband.":"Start a new adventure?",gold);
-        foot(c,blocked?"ENTER Play unsaved    K Back":"ENTER Choose starter    K Back");
+        center(c,120,27,prompt.title,orange,2);
+        center(c,120,prompt.startup?62:58,prompt.detail);
+        center(c,120,prompt.startup?78:76,prompt.reason);
+        center(c,120,prompt.startup||exitUnsaved_?96:92,prompt.question,gold);
+        if (prompt.back)
+            std::snprintf(line,sizeof line,"ENTER %s    K %s",prompt.enter,prompt.back);
+        else
+            std::snprintf(line,sizeof line,"ENTER or K   %s",prompt.enter);
+        foot(c,line);
         return;
     }
     case Page::Wild: drawWild(c); return;

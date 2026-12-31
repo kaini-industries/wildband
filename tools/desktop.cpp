@@ -7,6 +7,7 @@
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
 #include "screen_text.h"
+#include "story.h"
 #include "world.h"
 #include <cstdio>
 #endif
@@ -97,7 +98,10 @@ const char* wb::Game::browserStatus() const {
         return line;
     }
     switch (page_) {
-    case Page::Home: return caught(trip_) ? "Continue" : "New story";
+    case Page::Home:
+        if (write_ == WriteSave::Partial) return "Title. One copy saved. Continue, then press P to repair";
+        if (saveFailed()) return "Title. Unsaved game in memory. Export save before closing";
+        return "Title";
     case Page::Rival: return "CPU difficulty";
     case Page::Team: return pickingReserve_ ? "Choose reserve" : "Choose lead";
     case Page::Guide: {
@@ -106,7 +110,21 @@ const char* wb::Game::browserStatus() const {
                       g[0],g[1],g[2],g[3],g[4],g[5],g[6],guide_==4 ? "done" : "next");
         return line;
     }
-    case Page::Lobby: return "Battle lobby";
+    case Page::Lobby: {
+        const auto phase = link_.phase();
+        const bool confirm = phase == Phase::Confirm;
+        if (!confirm && phase != Phase::Waiting && !link_.starting())
+            return mode_ == Host ? "Host battle. On air. Friend picks Join battle. Back to cancel."
+                                 : "Join battle. Listening. Friend picks Host battle. Back to cancel.";
+        const char* prompt = confirm ? "Compare both screens. Press Enter only if the codes match." :
+                             link_.interrupted() ? "You confirmed. Link interrupted." :
+                             link_.preparing() || link_.starting() ? "Both confirmed. Syncing battle." :
+                             "You confirmed. Waiting for confirmation from your rival.";
+        const auto* code = link_.code();
+        std::snprintf(line,sizeof line,"%s battle. Code %c %c %c %c %c %c. %s Back to cancel.",
+                      mode_ == Host ? "Host" : "Join",code[0],code[1],code[2],code[3],code[4],code[5],prompt);
+        return line;
+    }
     case Page::Battle: {
         if (animation_) return "Resolving moves";
         if (radioUp_ && link_.interrupted()) return "Link interrupted";
@@ -122,10 +140,28 @@ const char* wb::Game::browserStatus() const {
                       showForecast() ? ". Foe: " : "",showForecast() ? screen::actions[int(bot_)] : "");
         return line;
     }
-    case Page::Prize: case Page::Result:
-        if (resultPending()) return "Checking result";
-        if (state_.result == Result::Draw) return "Draw";
-        return (state_.result == Result::HostWin) == (side_ == 0) ? "Victory" : "Defeat";
+    case Page::Prize: case Page::Result: {
+        const auto hp = [](const Team& t){ return t.hp[0]+t.hp[1]; };
+        const int host = hp(state_.team[0]), guest = hp(state_.team[1]);
+        const bool paired = mode_ == Host || mode_ == Join;
+        const bool pending = resultPending();
+        const char* outcome = pending ? "Checking result" : state_.result == Result::Draw ? "Draw" :
+                              (state_.result == Result::HostWin) == (side_ == 0) ? "Victory" : "Defeat";
+        if (paired)
+            std::snprintf(line,sizeof line,"%s. Host %d HP%s. Guest %d HP%s.",outcome,
+                          host,side_ == 0 ? " (you)" : "",guest,side_ == 1 ? " (you)" : "");
+        else
+            std::snprintf(line,sizeof line,"%s. You %d HP. Rival %d HP.",outcome,host,guest);
+        const auto used = std::strlen(line);
+        if (pending)
+            std::snprintf(line+used,sizeof line-used," %s. Back to leave without confirmation.",
+                          link_.interrupted() ? "Link interrupted" : "Waiting for rival");
+        else
+            std::snprintf(line+used,sizeof line-used," Turn %d. %s.%s",state_.turn-1,
+                          host && guest ? "HP decision" : "Knockout",
+                          paired ? " Compare scores. Replay if scores differ or are missing." : "");
+        return line;
+    }
     case Page::Error: return problem_;
     case Page::Starter: return "Choose starter";
     case Page::World:
@@ -146,7 +182,14 @@ const char* wb::Game::browserStatus() const {
         return line;
     }
     case Page::Reward: return foe_.log;
-    case Page::SaveWarning: return saveMessage();
+    case Page::SaveWarning: {
+        const auto prompt = savePrompt();
+        std::snprintf(line,sizeof line,"%s%s %s %s %s Enter %s. K %s.",
+                      prompt.title, std::strchr(prompt.title,'?') ? "" : ".",
+                      prompt.detail,prompt.reason,prompt.question,
+                      prompt.enter,prompt.back ? prompt.back : prompt.enter);
+        return line;
+    }
     case Page::Map: return "Map";
     case Page::Challenge:
         std::snprintf(line,sizeof line,"%s. %s. Your team. %s and %s. Rival team. %s and %s. %s.",
@@ -156,8 +199,45 @@ const char* wb::Game::browserStatus() const {
                       species(match_.foe.lead).name,species(match_.foe.reserve).name,
                       screen::forecasts[int(match_.sky)]);
         return line;
-    case Page::Tune: return lamps() ? "Signal box" : "Signal box tuned";
-    case Page::Journal: return "Journal";
+    case Page::Tune: {
+        const auto& box = story::boxes[box_];
+        if (!lamps()) {
+            std::snprintf(line,sizeof line,"Signal box tuned. %s. All %d lamps on. %s %s Enter or K returns to the trail.",
+                          box.name,box_+4,box.perk,saveFailed() ? saveMessage() : "Upgrade active.");
+            return line;
+        }
+        std::snprintf(line,sizeof line,"Signal box. %s. Lamps",box.name);
+        for (int n=0;n<lamps();++n) {
+            const auto used = std::strlen(line);
+            std::snprintf(line+used,sizeof line-used," %d %s%s",n+1,lights_&(1<<n) ? "on" : "off",
+                          n+1==lamps() ? "." : ",");
+        }
+        const auto used = std::strlen(line);
+        std::snprintf(line+used,sizeof line-used," Light every lamp. 1 to %d selects a switch. "
+                      "Enter flips it and its neighbors. I selects a hint. K exits.",lamps());
+        return line;
+    }
+    case Page::Journal: {
+        const auto entry = screen::journalEntry(trip_,cursor_);
+        const bool replay = cursor_==5 && entry.complete();
+        std::snprintf(line,sizeof line,"Journal. Page %d of 6. %s. %d of %d.%s %s ",
+                      cursor_+1,entry.title,std::min(entry.score,entry.goal),entry.goal,
+                      entry.complete() ? " Complete." : "",entry.text);
+        if (cursor_==2) {
+            for (int n=0;n<Count;++n) if (trip_.level[n]) {
+                const auto used = std::strlen(line);
+                std::snprintf(line+used,sizeof line-used,"%s caught. ",species(n).name);
+            }
+        }
+        const auto used = std::strlen(line);
+        if (replay)
+            std::snprintf(line+used,sizeof line-used,"Tower encore. Win streak %d. Best %d. "
+                          "Enter replays the ending. 1 to 6 changes pages. K opens the map.",trip_.streak,trip_.best);
+        else
+            std::snprintf(line+used,sizeof line-used,"%s Enter returns to the trail. "
+                          "1 to 6 changes pages. K opens the map.",entry.tip);
+        return line;
+    }
     case Page::Chorus: return "The tower is back on air";
     }
     return "";
@@ -179,6 +259,12 @@ int wb_dirty(int i) { return games[i&1]->dirty(); }
 #if defined(__EMSCRIPTEN__)
 EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
 EMSCRIPTEN_KEEPALIVE const char* wb_status(int i) { return games[i&1]->browserStatus(); }
+EMSCRIPTEN_KEEPALIVE int wb_can_continue(int i) { return wb::caught(games[i&1]->journey()) != 0; }
+EMSCRIPTEN_KEEPALIVE const char* wb_save_action(int i,int confirm) {
+    const auto prompt = games[i&1]->savePrompt();
+    return confirm || !prompt.back ? prompt.enter : prompt.back;
+}
+EMSCRIPTEN_KEEPALIVE int wb_preparing(int i) { return games[i&1]->link().preparing(); }
 EMSCRIPTEN_KEEPALIVE const char* wb_restriction(int i,int choice) { return games[i&1]->browserRestriction(choice); }
 EMSCRIPTEN_KEEPALIVE int wb_assisting(int i) { return games[i&1]->assisting(); }
 EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }

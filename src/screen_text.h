@@ -1,5 +1,7 @@
 #pragma once
 #include "battle.h"
+#include "training.h"
+#include <algorithm>
 #include <cstdio>
 
 // The framebuffer and the browser's live region describe the same choices.
@@ -46,4 +48,25 @@ inline constexpr const char* guide[][7] = {
      "Pick your teams on both devices.","Compare both six-digit codes.",
      "Confirm only if they match.","I shows both teams in battle.","K opens the leave menu."}
 };
+
+struct JournalEntry {
+    const char *title, *text, *tip;
+    int score, goal;
+    bool complete() const { return score >= goal; }
+};
+
+inline JournalEntry journalEntry(const Journey& j, int index) {
+    int peak=0;
+    for (auto lv:j.level) peak=std::max<int>(peak,lv);
+    const int boxes=(j.caches&1)+((j.caches>>1)&1)+((j.caches>>2)&1);
+    const JournalEntry pages[]={
+        {"First friends","The tower lost its morning chorus.","Catch a friend in the tall grass.",caught(j),2},
+        {"Signal hunt","Eight trainers hold the lost calls.","Follow the gold arrow. ENTER duels.",j.circuit,8},
+        {"Field guide","Each habitat hides two species.","Look in meadow, reeds and ridge.",caught(j),6},
+        {"Tinker","Three boxes power up your team.","Track one with M and choose 2-4.",boxes,3},
+        {"Trail master","Train any creature to level 10.","At Lv4 start story duels charged.",peak,10},
+        {"Dawn Chorus","Bring the calls to Dawn's tower.","Beat Dawn and play the encore.",j.circuit,9}
+    };
+    return pages[index];
+}
 } // namespace wb::screen

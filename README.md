@@ -109,6 +109,8 @@ In the wild, your active companion earns XP from wins and catches. Each level ad
 
 Import needs browser storage and Web Locks. If only one copy survived, choose **Continue**, press **P** on the trail to repair the pair, then save and exit. If both copies are damaged, choose **Import save** at the title and confirm replacement only after checking the backup details. The transfer file works between the hosted and downloadable browser editions. It does not transfer a Cardputer save.
 
+If both save records disappear while the title is open, **Export save** first to back up the adventure in this tab. Choose **Continue**, press **P** on the trail and confirm the restore. Save and exit before importing another backup.
+
 If a newer version saves to your slot while you are playing, use **Export save** to keep the adventure in this tab. Open the shared save in a version of Wildband that supports its format. Retrying Save in the older version cannot replace that record.
 
 The original 0.3.3 release download predates these buttons. To try moving an older local save, close the old tab, keep a backup of the original HTML, and put the updated file at the same path and filename. Use the same browser profile and check **Continue** before starting a new adventure. Local file storage varies by browser.
@@ -138,7 +140,7 @@ The browser also accepts arrow keys. Tap **Map** or **Save** on the trail, **Jou
 
 **Touch controls.** If you hold two directions, the most recent one takes priority. Lift that finger to resume the earlier direction. To scroll without moving a character, start on the display or the page margin.
 
-**Screen readers.** Tab to a player’s display. Press **I** at the title for the guide, **Enter** for the next page and **K** to return. The browser exposes the selected option, reasons a move is unavailable, the Assist toggle, visible forecasts and both teams’ roster details. Some information, including the illustrated map, remains visual.
+**Screen readers.** Tab to a player’s display. Press **I** at the title for the guide, **Enter** for the next page and **K** to return. The browser exposes save warnings and button choices, journal goals, signal box lamps and hints. In duels it reports lobby codes and confirmation status, the selected move and any restrictions, Assist, visible forecasts, both teams’ rosters and final scores. Some information, including the illustrated map, remains visual.
 
 ## How duels work
 

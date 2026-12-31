@@ -136,6 +136,19 @@ async function dawnChorus() {
   assert.equal(await a.tick(),MAP);
   a.tap(105);
   assert.equal(await a.tick(),JOURNAL);
+  const entries=[
+    /First friends\. 2 of 2\. Complete\..*Catch a friend in the tall grass/,
+    /Signal hunt\. 0 of 8\..*Follow the gold arrow/,
+    /Field guide\. 2 of 6\..*Sunchime caught.*Bramble caught.*meadow, reeds and ridge/,
+    /Tinker\. 0 of 3\. Three boxes power up your team\. Track one with M and choose 2-4/,
+    /Trail master\. \d+ of 10\. Train any creature to level 10/,
+    /Dawn Chorus\. 0 of 9\..*Beat Dawn and play the encore.*Enter returns to the trail/
+  ];
+  for(const [index,entry] of entries.entries()){
+    await a.keys(String(index+1));
+    assert.match(a.ports[0].spoken.textContent,entry);
+    assert.equal(a.ports[0].buttons[49+index]['aria-current'],'true');
+  }
   assert.equal(await a.keys('kk'),WORLD);
   assert.equal(await a.keys('aas\n'),CHALLENGE);
   assert.ok(a.ports[0].buttons[116].disabled,'only two creatures in team');
@@ -156,6 +169,9 @@ async function dawnChorus() {
   // Walk the safe roads from camp and solve each box with touch hints.
   const roads=['dssdddddddwwddwwwwwddwwwddwwaaaaaasaaa',
                'wwwwaaawwwwwaaaaaaaawaaaaaaasa','dssdddddddwwddwwwwwddwdddddds'];
+  const rewards=['Start wild fights with 1 charge.','Find missing species first.',
+                 'Start trainer duels with +1 charge.'];
+  const spoken=()=>b.ports[0].spoken.textContent;
   for(const [box,road] of roads.entries()){
     await b.keys('m5\nm'+(2+box)+'\n');
     const tracking=await tab(store);
@@ -165,10 +181,19 @@ async function dawnChorus() {
     assert.equal(await b.keys(road+'\n'),TUNE);
     assert.equal(b.ports[0].buttons[105].disabled,false);
     for(let i=1;i<=6;i++) assert.equal(b.ports[0].buttons[48+i].disabled,i>4+box);
+    if(box===0){
+      assert.match(spoken(),/Selected switch 1.*Sun coil.*1 off, 2 on, 3 off, 4 off.*Enter flips/);
+      await b.keys('i');
+      assert.match(spoken(),/Hint selected switch 1/,'hint may keep the current selection');
+      await b.keys('1\n');
+      assert.match(spoken(),/Flipped switch 1.*1 on, 2 off, 3 off, 4 off/);
+    }
     const writes=store.writes;
     for(let i=0;i<4+box && store.writes===writes;i++){
       b.tap(105);
       await b.tick();
+      assert.ok(spoken().includes('Hint selected switch '+(b.ports[0].selected+1)));
+      if(!box)assert.match(spoken(),/Hint selected switch 3/);
       b.tap(10);
       await b.tick();
     }
@@ -178,6 +203,9 @@ async function dawnChorus() {
       for(const k of [49,50,51,52,53,54,105])assert.equal(b.ports[0].buttons[k].disabled,true);
       for(const k of [10,107])assert.equal(b.ports[0].buttons[k].disabled,false);
       assert.match(vm.runInContext('tip.innerHTML',b.c),/tuned.*Enter or Back/);
+      assert.ok(spoken().includes('All '+(4+box)+' lamps on. '+rewards[box]));
+      assert.match(spoken(),/Signal box tuned.*Upgrade active.*returns to the trail/);
+      assert.doesNotMatch(spoken(),/selected switch|Enter flips/i);
     }
     assert.equal(await tracking.keys('\nm'),MAP);
     assert.equal(tracking.ports[0].selected,0,'drop a target completed in another tab');
@@ -186,8 +214,26 @@ async function dawnChorus() {
       assert.equal(other.ports[0].selected,box+2,'preserve an unfinished target');
     }
     assert.equal(store.writes,writes+1);
+    assert.equal(await b.keys('\nj4'),JOURNAL);
+    assert.ok(spoken().includes('Tinker. '+(box+1)+' of 3.'));
+    assert.equal(spoken().includes('Complete.'),box===2);
     assert.equal(await b.keys('\n'),WORLD);
   }
+  // Load a completed journey with distinct current and best encore streaks.
+  const finale=origin();
+  for(const slot of ['0a','0b']){
+    const data=record(store,slot);
+    data[12]=(data[12]&15)|(9<<4);
+    data[14]|=2<<4;
+    data[16]|=5<<4;
+    finale.records.set('wildband.trail'+slot,versioned(data,4));
+  }
+  const replay=await tab(finale);
+  assert.equal(await replay.keys('\nj2'),JOURNAL);
+  assert.match(replay.ports[0].spoken.textContent,/Signal hunt\. 8 of 8\. Complete/);
+  await replay.keys('6');
+  assert.match(replay.ports[0].spoken.textContent,/Dawn Chorus\. 9 of 9\. Complete.*Win streak 2\. Best 5\. Enter replays the ending/);
+  assert.equal(await replay.keys('\n'),20);
 }
 
 async function inputs() {
@@ -397,6 +443,56 @@ async function refreshTitle(){
   assert.notDeepEqual(fallback.status(),header,'older-save badge should clear after import');
   assert.equal(backup.writes,4);
   for(const k of ['0a','0b'])assert.equal(record(backup,k)[2],4);
+}
+
+async function accessibleDuel() {
+  for(const host of [0,1]){
+    const guest=1-host, a=await tab(origin());
+    a.c.showBoth(true);
+    a.c.setExpanded(host===1);
+    const spoken=i=>a.ports[i].spoken.textContent;
+    const wait=async frames=>{for(let n=0;n<frames;n++)await a.tick()};
+    const enterLobby=async i=>{
+      a.ports[i].canvas.focus();
+      await a.keys(i===host?'3\n4\n5\n':'4\n1\n6\n');
+      assert.equal(a.page(i),LOBBY);
+    };
+    await enterLobby(0);
+    assert.match(spoken(0),host===0?/Host battle.*On air.*Join battle/:/Join battle.*Listening.*Host battle/);
+    assert.doesNotMatch(spoken(0),/Code/);
+    await enterLobby(1);
+    await wait(30);
+    const code=spoken(host).match(/Host battle\. Code (\d(?: \d){5})\./);
+    assert.ok(code);
+    assert.ok(spoken(guest).includes('Join battle. Code '+code[1]));
+    for(const i of [0,1])assert.match(spoken(i),/Compare.*Enter only if the codes match.*Back to cancel/);
+    a.tap(10,1);await wait(10);
+    assert.match(spoken(1),/You confirmed.*Waiting for confirmation.*Back to cancel/);
+    assert.ok(spoken(1).includes(code[1]));
+    assert.match(spoken(0),/Enter only if the codes match/);
+    a.tap(10,0);await wait(2);
+    // P2 is still in the waiting phase when P1's confirmation arrives.
+    for(const i of [0,1])assert.match(spoken(i),/Both confirmed.*Syncing battle/);
+    await wait(30);
+    // Play the reported knockout, then swap roles and relay until the turn limit.
+    const moves=host===0?['111113213','114111111']:['4'.repeat(12),'4'.repeat(12)];
+    for(let turn=0;turn<moves[0].length;turn++){
+      for(const i of [0,1]){
+        assert.equal(a.page(i),BATTLE);
+        assert.doesNotMatch(spoken(i),/Code |Foe:/);
+        a.tap(moves[i===host?0:1].charCodeAt(turn),i);
+      }
+      await a.tick();
+      a.tap(10,0);a.tap(10,1);await wait(78);
+    }
+    const [left,right,reason]=host===0?[12,0,'Turn 9. Knockout']:[40,40,'Turn 12. HP decision'];
+    for(const i of [host,guest]){
+      assert.equal(a.page(i),RESULT);
+      const outcome=host===1?'Draw':i===host?'Victory':'Defeat';
+      assert.ok(spoken(i).includes(outcome+'. Host '+left+' HP'+(i===host?' (you)':'')+
+        '. Guest '+right+' HP'+(i===guest?' (you)':'')+'. '+reason+'. Compare scores'),spoken(i));
+    }
+  }
 }
 
 async function suspendedDuel(hidden) {
@@ -812,6 +908,7 @@ if(require.main===module)(async()=>{
   await upgrade();
   await inputs();
   await dawnChorus();
+  await accessibleDuel();
   await suspendedDuel(true);
   await suspendedDuel(false);
   await competingTabs();
