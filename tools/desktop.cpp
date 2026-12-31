@@ -6,6 +6,8 @@
 #include <cstdlib>
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#include "world.h"
+#include <cstdio>
 #endif
 
 namespace CardGFX::HAL {
@@ -50,6 +52,58 @@ wb::SaveRevision transfer;
 #endif
 }
 
+#if defined(__EMSCRIPTEN__)
+// Read by the browser immediately after an input or screen change.
+const char* wb::Game::browserStatus() const {
+    static char line[224];
+    if (overlay_ == Overlay::Flee) return "Flee this encounter?";
+    if (overlay_ == Overlay::Quit) return "Leave this battle?";
+    if (overlay_ == Overlay::Roster) return "Team details";
+    switch (page_) {
+    case Page::Home: return caught(trip_) ? "Continue" : "New story";
+    case Page::Rival: return "CPU difficulty";
+    case Page::Team: return pickingReserve_ ? "Choose reserve" : "Choose lead";
+    case Page::Guide: return "Guide";
+    case Page::Lobby: return "Battle lobby";
+    case Page::Battle: {
+        const auto& us = state_.team[side_];
+        const auto& foe = state_.team[1-side_];
+        std::snprintf(line,sizeof line,"Turn %d. %s, %d HP, %d charge. Opponent %s, %d HP.",
+                      state_.turn,species(us.id[us.active]).name,us.hp[us.active],us.charge,
+                      species(foe.id[foe.active]).name,foe.hp[foe.active]);
+        return line;
+    }
+    case Page::Prize: case Page::Result:
+        if (resultPending()) return "Checking result";
+        if (state_.result == Result::Draw) return "Draw";
+        return (state_.result == Result::HostWin) == (side_ == 0) ? "Victory" : "Defeat";
+    case Page::Error: return problem_;
+    case Page::Starter: return "Choose starter";
+    case Page::World:
+        std::snprintf(line,sizeof line,"%s. Column %d, row %d. %s. %s",
+                      world::area(trip_.x,trip_.y),trip_.x+1,trip_.y+1,goal(),notice_ ? notice_ : "");
+        return line;
+    case Page::Pack:
+        if (!trip_.level[cursor_]) return "Team. Not caught";
+        std::snprintf(line,sizeof line,"Team. Level %d%s",trip_.level[cursor_],cursor_==trip_.lead ? ", lead" : "");
+        return line;
+    case Page::TrailMenu: return "Trail menu";
+    case Page::Wild:
+        std::snprintf(line,sizeof line,"Wild %s, %d HP. You have %d HP. Catch chance %d percent.",
+                      species(foe_.id).name,foe_.hp,foe_.playerHP,chance(trip_,foe_));
+        return line;
+    case Page::Reward: return foe_.log;
+    case Page::SaveWarning: return saveMessage();
+    case Page::Map: return "Map";
+    case Page::Challenge: return match_.name;
+    case Page::Tune: return lamps() ? "Signal box" : "Signal box tuned";
+    case Page::Journal: return "Journal";
+    case Page::Chorus: return "The tower is back on air";
+    }
+    return "";
+}
+#endif
+
 extern "C" {
 void wb_init(uint32_t seed) {
     for (int i=0;i<2;++i) {
@@ -64,6 +118,7 @@ int wb_save(int i) { return games[i&1]->checkpoint(); }
 int wb_dirty(int i) { return games[i&1]->dirty(); }
 #if defined(__EMSCRIPTEN__)
 EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
+EMSCRIPTEN_KEEPALIVE const char* wb_status(int i) { return games[i&1]->browserStatus(); }
 EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }
 EMSCRIPTEN_KEEPALIVE int wb_pending_save(int i) { return int(games[i&1]->pendingSave()); }
 EMSCRIPTEN_KEEPALIVE int wb_reload_save(int i) { return games[i&1]->reloadJourney(); }

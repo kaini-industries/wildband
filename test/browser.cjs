@@ -289,6 +289,13 @@ async function playerGestures(){
   a.tap(10);
   assert.equal(await a.tick(),WORLD);
   const up=one.buttons[130],down=one.buttons[131];
+  two.canvas.focus();
+  a.down(up,2);
+  up.onpointermove({pointerId:2,clientX:20,clientY:70});
+  await a.tick(400);a.up(up,2);
+  assert.equal(one.queue.length,0);
+  assert.equal(active(),1,'swiping across an arrow changed the selected save');
+  assert.equal(one.hold,null);
   a.down(up,4);await a.tick(130);
   a.down(down,5);await a.tick(100);
   a.up(up,4);
@@ -615,19 +622,29 @@ async function recoveryTabs(){
 async function tips() {
   const store=origin(), a=await tab(store);
   const text=()=>vm.runInContext('tip.innerHTML',a.c);
+  const spoken=()=>a.ports[0].spoken.textContent;
   for(const key of '1234'){
     assert.equal(await a.keys(key),HOME);
+    assert.ok(spoken().includes('Selected '+key+', '));
     assert.match(text(),/1 then Enter for the story/);
   }
   assert.equal(await a.keys('2\nk'),HOME);
   assert.match(text(),/1 then Enter for the story/);
   assert.equal(await a.keys('1\n'),STARTER);
+  assert.match(spoken(),/4, Bramble/);
   for(const key of '123456'){
     assert.equal(await a.keys(key),STARTER);
+    if(key==='2')assert.match(spoken(),/2, Sunchime/);
     assert.match(text(),/4 then Enter for Bramble/);
   }
   assert.equal(await a.keys('5\n'),WORLD);
   assert.equal(record(store)[11],4);
+  const start=spoken();
+  await a.keys('a');
+  assert.notEqual(spoken(),start);
+  assert.match(spoken(),/Ember Meadow.*Column.*row/);
+  await a.keys('m4');
+  assert.match(spoken(),/4, Gale cell/);
 }
 
 function versioned(record, version) {

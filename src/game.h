@@ -52,10 +52,11 @@ public:
     void saveSkipped();
 #if defined(__EMSCRIPTEN__)
     enum class Export { Empty, Ready, Fallback, Unavailable, Newer };
-    Export exportJourney(SaveRevision& file) const;
+    Export exportJourney(SaveRevision& file);
     WriteSave importJourney(const SaveRevision& file, bool commit, bool restore);
     WriteSave pendingSave() const { return keepTrip() ? write_ : WriteSave::Saved; }
     bool reloadJourney();
+    const char* browserStatus() const;
 #endif
 
 private:

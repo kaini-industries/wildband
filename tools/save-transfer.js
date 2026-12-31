@@ -3,7 +3,7 @@
 var updateTransferPlayer=(()=>{
   const actions=document.querySelector('#webActions');
   if(!actions)return;
-  const recordSize=32, TITLE=0, TRAIL=9;
+  const recordSize=32, TITLE=0, TRAIL=9, MENU=11, SAVE_WARNING=14;
   const buffer=()=>new Uint8Array(Module.HEAPU16.buffer,Module._wb_transfer(),recordSize);
   function button(label,click){
     const b=document.createElement('button');
@@ -24,9 +24,10 @@ var updateTransferPlayer=(()=>{
   const FALLBACK=2,UNAVAILABLE=3,FUTURE=4;
   const exportButton=button('Export save',()=>{
     const i=active;
-    if(!idle(i) || ![TITLE,TRAIL].includes(Module._wb_page(i)))
+    if(!idle(i) || ![TITLE,TRAIL,MENU,SAVE_WARNING].includes(Module._wb_page(i)))
       return alert('Return to the trail or title screen to export your adventure.');
     const result=Module._wb_export(i);
+    ports[i].refreshStatus=true;
     if(result===UNAVAILABLE)return alert('Could not read browser storage. Try Export save again.');
     if(result===FUTURE)return alert('This player needs a newer version of Wildband to export.');
     if(!result)
@@ -59,6 +60,7 @@ var updateTransferPlayer=(()=>{
     if(!idle(i) || Module._wb_page(i)!==TITLE)return alert(returnToTitle);
     const pending=Module._wb_pending_save(i);
     if(pending===CONFLICT)return resolveConflict(i);
+    if(pending===OFFLINE)return alert('Storage is unavailable for this adventure. Export save first. Open Wildband in a new tab with storage enabled, then import your backup.');
     if(pending!==SAVED)return alert('You have unsaved progress. Export save first to keep it. Choose Continue to retry saving.');
     picker.value='';
     picker.onchange=()=>importFile(i,picker.files[0]);
@@ -79,6 +81,7 @@ var updateTransferPlayer=(()=>{
     });
     alert(loaded?'Shared save loaded. Choose Continue to play, or Import save to restore your preferred backup.':
       'Could not reload the shared save. Your adventure is still in memory. Export it before retrying.');
+    ports[i].refreshStatus=true;
   }
   const invalid='Choose a valid .wildband file exported by this version of Wildband.';
   async function importFile(i,file){
@@ -110,6 +113,7 @@ var updateTransferPlayer=(()=>{
       // Never trust a shared buffer across a file read or lock request.
       buffer().set(bytes);
       result=Module._wb_import(i,restore?2:1);
+      ports[i].refreshStatus=true;
     });
     if(result===SAVED)return alert(player+' save imported. Choose Continue to play.');
     if(result===PARTIAL)return alert('Imported one copy. Choose Continue, then press P to finish saving.');

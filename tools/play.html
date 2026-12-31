@@ -11,6 +11,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--ground);font-family:system-ui,sans-serif;color:var(--paper)}
 html:fullscreen{overflow-y:auto}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #landscape{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 main{display:flex;flex-direction:column;justify-content:center;min-height:100svh;margin:auto;padding:22px;max-width:824px;gap:20px}
 main.dual{max-width:1510px}
@@ -51,7 +52,7 @@ canvas{display:block;box-sizing:content-box;width:calc(100% - 16px);height:auto;
 .row button{background:#2d4255;color:#fff5db;font:700 16px/1 var(--mono);letter-spacing:-.5px;border:0;border-top:2px solid #4d6271;border-radius:8px;min-width:0;padding:0 1px;height:44px;box-shadow:0 4px #142438;user-select:none;-webkit-user-select:none}
 .row+.row{margin-top:12px;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.85fr)}
 .row.arrows{grid-template-columns:repeat(5,minmax(0,1fr))}
-.row.arrows button{font-family:system-ui,sans-serif;font-size:23px;touch-action:none;user-select:none}
+.row.arrows button{font-family:system-ui,sans-serif;font-size:23px;user-select:none}
 .row.arrows button:last-child{font:700 16px/1 var(--mono);background:#286660;border-color:#458d80}
 .row button.ok{color:#272631;background:#ff9253;border-color:#ffbd8c;box-shadow:0 4px #a84d2f}
 .row button:disabled{opacity:.55;cursor:default}
@@ -256,27 +257,39 @@ fullscreen.onclick=async e=>{
 document.addEventListener('fullscreenchange',()=>setExpanded(!!document.fullscreenElement));
 // Overlapping touches may generate no clicks, and WebKit can synthesize a
 // mouse click with a different ID. Complete each action on its own release.
-function bindAction(port,element,action){
+function bindAction(port,element,action,direction=0){
   const contacts=new Map();
   const enabled=()=>ready && !paused && !document.hidden &&
     !port.unit.hidden && !element.hidden && !element.disabled;
   element.onpointerdown=e=>{
     if(e.button!==0 || !enabled())return;
     element.setPointerCapture(e.pointerId);
-    contacts.set(e.pointerId,{revision:port.revision,x:e.clientX,y:e.clientY,scroll:window.scrollY});
+    const start={revision:port.revision,x:e.clientX,y:e.clientY,scroll:window.scrollY};
+    contacts.set(e.pointerId,start);
+    // Let a swipe start without moving a player. A short tap completes on
+    // release. A stationary hold takes its first step after a brief pause.
+    if(direction)port.hold=Object.assign(start,{key:direction,at:performance.now(),started:false});
   };
+  function release(id){
+    const start=contacts.get(id);
+    contacts.delete(id);
+    if(direction){
+      if(port.hold!==start)return;
+      port.hold=null;
+    }
+    return start;
+  }
   const dragged=(start,e)=>start.scroll!==window.scrollY ||
     Math.hypot(start.x-e.clientX,start.y-e.clientY)>12;
   element.onpointermove=e=>{
     const start=contacts.get(e.pointerId);
-    if(start && dragged(start,e))contacts.delete(e.pointerId);
+    if(start && dragged(start,e))release(e.pointerId);
   };
-  element.onlostpointercapture=element.onpointercancel=e=>contacts.delete(e.pointerId);
+  element.onlostpointercapture=element.onpointercancel=e=>release(e.pointerId);
   element.onpointerup=e=>{
-    const start=contacts.get(e.pointerId);
-    contacts.delete(e.pointerId);
+    const start=release(e.pointerId);
     // Don't carry a press across an animation, a changed move or a drag.
-    if(!start || !enabled() || start.revision!==port.revision || dragged(start,e))return;
+    if(!start || start.started || !enabled() || start.revision!==port.revision || dragged(start,e))return;
     if(document.elementFromPoint(e.clientX,e.clientY)!==element)return;
     port.canvas.focus({preventScroll:true});
     action(e);
@@ -293,21 +306,18 @@ const ports=[0,1].map(i=>{
   const canvas=unit.querySelector('canvas'), rows=unit.querySelectorAll('.row');
   const ctx=canvas.getContext('2d',{alpha:false}), image=ctx.createImageData(240,135);
   const port={unit,canvas,ctx,image,queue:[],buttons:{},rows,revision:0};
+  const spoken=port.spoken=document.createElement('div');
+  spoken.className='spoken';
+  spoken.id='game-status-'+i;
+  spoken.setAttribute('role','status');
+  spoken.setAttribute('aria-atomic','true');
+  canvas.setAttribute('aria-describedby',spoken.id);
+  unit.append(spoken);
   for(const [key,icon,name] of [[128,'←','Left'],[130,'↑','Up'],[131,'↓','Down'],[129,'→','Right']]){
     const b=document.createElement('button');
     b.type='button';b.textContent=icon;b.hidden=true;
     b.setAttribute('aria-label','Player '+(i+1)+' '+name);
-    b.onpointerdown=e=>{
-      if(e.button!==0 || b.disabled || b.hidden || unit.hidden || paused || document.hidden)return;
-      b.setPointerCapture(e.pointerId);
-      canvas.focus({preventScroll:true});
-      press(i,key);
-      port.hold={id:e.pointerId,key,next:performance.now()+320};
-    };
-    b.onlostpointercapture=b.onpointerup=b.onpointercancel=e=>{
-      if(port.hold?.id===e.pointerId)port.hold=null;
-    };
-    b.onclick=e=>{if(!e.detail)press(i,key)};
+    bindAction(port,b,()=>press(i,key),key);
     rows[0].append(b);
     port.buttons[key]=b;
   }
@@ -492,8 +502,17 @@ function render(ms){
   for(let i=0;i<2;++i){
     const p=ports[i];
     if(p.pending)continue;
-    if(p.hold && p.page===9 && ms>=p.hold.next && (dual || i===0)){
-      press(i,p.hold.key,true);p.hold.next=ms+140;
+    const hold=p.hold;
+    if(hold && p.page===9 && (dual || i===0)){
+      if(hold.scroll!==window.scrollY || hold.revision!==p.revision)p.hold=null;
+      else if(!hold.started && ms>=hold.at+95){
+        hold.started=true;
+        hold.next=hold.at+320;
+        p.canvas.focus({preventScroll:true});
+        press(i,hold.key);
+      }else if(hold.started && ms>=hold.next){
+        press(i,hold.key,true);hold.next=ms+140;
+      }
     }
     if(p.queue.length)withSlot(i,()=>{
       if(performance.now()-ms>=sleepGap)cancelInput(p);
@@ -502,9 +521,33 @@ function render(ms){
     else frame(i,now);
   }
 }
+const companions=['Mistfin','Sunchime','Kitecap','Bramble','Puddle','Whistle'];
+const optionsByPage={
+  1:['Rookie','Ranger','Ace'],2:companions,8:companions,10:companions,
+  5:['Strike','Guard','Burst','Relay'],12:['Strike','Guard','Burst','Catch'],
+  11:['Resume','Team','Save','Save and exit'],
+  15:['Story','Sun coil','Lake lens','Gale cell','Fly to camp','Fly to flag'],
+  18:Array.from({length:6},(_,i)=>'Switch '+(i+1)),
+  19:['First friends','Signal hunt','Field guide','Tinker','Trail master','Dawn Chorus']
+};
+function announce(i,p){
+  const context=Module.UTF8ToString(Module._wb_status(i));
+  const options=p.page===0?[context,'CPU duel','Host battle','Join battle']:optionsByPage[p.page];
+  let status='Player '+(i+1)+'. '+(p.page===0?'Title':context);
+  for(let n=0;n<6;n++){
+    const b=p.buttons[49+n], choice=b.disabled?'':options?.[n]||'';
+    const current=!!choice && n===p.selected;
+    if(b.choice!==choice)b.setAttribute('aria-description',choice);
+    if(b.current!==current)b.setAttribute('aria-current',String(current));
+    b.choice=choice;b.current=current;
+    if(current)status+='. Selected '+(n+1)+', '+choice;
+  }
+  if(p.spoken.textContent!==status)p.spoken.textContent=status;
+}
 function frame(i,ms){
   const p=ports[i];
-  const ptr=Module._wb_frame(i,ms|0,p.queue.shift()||0)>>>1;
+  const key=p.queue.shift()||0;
+  const ptr=Module._wb_frame(i,ms|0,key)>>>1;
   const page=Module._wb_page(i), overlay=Module._wb_overlay(i), waiting=Module._wb_waiting(i);
   const lamps=page===18?Module._wb_lamps(i):0;
   const selected=Module._wb_selected(i), changed=p.page!==page || p.overlay!==overlay || p.waiting!==waiting || p.lamps!==lamps;
@@ -513,6 +556,7 @@ function frame(i,ms){
   // Walking also gates one controller poll, but keeps the map controls.
   const transition=changed || (page!==9 && Module._wb_gated(i));
   if(transition)p.queue.length=0;
+  const updateStatus=transition || p.selected!==selected || key || p.refreshStatus;
   if(transition || p.selected!==selected)++p.revision;
   p.selected=selected;
   if(changed){
@@ -546,6 +590,7 @@ function frame(i,ms){
     p.buttons[116].disabled=page===16?!Module._wb_swap(i):!!waiting || !!overlay || ![6,9,10,11,13].includes(page);
     if(i===0)hint();
   }
+  if(updateStatus){announce(i,p);p.refreshStatus=false}
   if(i===1&&!dual)return;
   const words=Module.HEAPU16, rgba=p.image.data;
   for(let j=0;j<32400;j++){

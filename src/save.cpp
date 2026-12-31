@@ -395,8 +395,10 @@ WriteSave writeSave(uint8_t slot, const Journey& j, SaveRevision& revision, Writ
 #if defined(__EMSCRIPTEN__)
 // A portable file contains one journey, never a copy of the destination's
 // revision history. Assign generations only through the normal locked writer.
-Game::Export Game::exportJourney(SaveRevision& file) const {
-    if (page_ != Page::Home && page_ != Page::World) return Export::Empty;
+Game::Export Game::exportJourney(SaveRevision& file) {
+    if (page_ != Page::Home && page_ != Page::World && page_ != Page::TrailMenu &&
+        page_ != Page::SaveWarning) return Export::Empty;
+    if (page_ == Page::SaveWarning && saved_ == ReadSave::Newer) return Export::Newer;
     Journey snapshot = trip_;
     bool fallback = false;
     if (page_ == Page::Home && !keepTrip()) {
@@ -405,6 +407,13 @@ Game::Export Game::exportJourney(SaveRevision& file) const {
         if (status == ReadSave::Newer) return Export::Newer;
         fallback = status != ReadSave::Loaded && status != ReadSave::Recovered;
         if (status == ReadSave::Unavailable && !caught(snapshot)) return Export::Unavailable;
+        // A title opened before another tab created this save should now
+        // offer Continue. Never discard an existing in-memory backup here.
+        if (!fallback && !caught(trip_)) {
+            trip_ = snapshot;
+            revision_ = revision;
+            saved_ = status;
+        }
     }
     if (!validJourney(snapshot)) return Export::Empty;
     file = SaveRevision{};

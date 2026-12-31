@@ -45,16 +45,21 @@ function buildSite() {
     '<meta name="theme-color" content="' + manifest.theme_color + '">',
     '<link rel="manifest" href="/manifest.webmanifest">',
     '<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">',
-    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
-    '<script defer src="/install.js"></script>'
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
   ];
-  assets['index.html'] = html.replace('</head>', () => tags.join('\n') + '\n</head>');
+  // Offline setup and its reconnect listener must arrive with the game.
+  // Keep serving install.js for returning clients with the previous HTML.
+  const installer = assets['install.js'].toString();
+  if (!html.includes('</body>') || /<\/script/i.test(installer))
+    throw Error('Cannot embed offline installer');
+  assets['index.html'] = html.replace('</head>', () => tags.join('\n') + '\n</head>')
+    .replace('</body>', () => '<script>\n' + installer + '\n</script>\n</body>');
   const worker = assets['sw.js'].toString();
   const key = digest(assets);
   // Pin both initial installation and later cache repairs to this exact build.
   const shell = {};
   for (const [name, bytes] of Object.entries(assets)) {
-    if (name === 'sw.js') continue;
+    if (name === 'sw.js' || name === 'install.js') continue;
     const url = name === 'index.html' ? '/' : '/' + name;
     shell[url] = 'sha256-' + createHash('sha256').update(bytes).digest('base64');
   }

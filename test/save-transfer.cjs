@@ -51,7 +51,11 @@ async function conflictingAdventures(){
     assert.equal(local[11],3);
     assert.equal(local.readUInt32LE(24),edited?3:2);
     const shared=new Map(a.store.records);
-    assert.equal(await a.keys('k4\n\n'),0,'Leave unsaved');
+    assert.equal(await a.keys('k4\n'),14);
+    assert.deepEqual(await a.save(),local,'conflict warning must allow Export');
+    assert.equal(await a.keys('k'),11);
+    assert.deepEqual(await a.save(),local,'retry menu must allow Export');
+    assert.equal(await a.keys('4\n\n'),0,'Leave unsaved');
     assert.deepEqual(await a.save(),local,'title must keep the adventure that failed to save');
     assert.equal(await a.keys('\n'),9);
     assert.deepEqual(await a.save(),local,'Continue must match Export');
@@ -127,6 +131,7 @@ async function damagedDestination(file,advanced){
   assert.match(await source.load(file),/title screen/);
 
   const target=await open(),oldTab=await open(target.store);
+  const idleTitle=await open(target.store);
   const corrupt=Buffer.from(file);corrupt[8]^=1;
   const badLead=Buffer.from(file);badLead[11]=99;
   for(const bad of [file.subarray(1),Buffer.alloc(33),corrupt,
@@ -159,6 +164,9 @@ async function damagedDestination(file,advanced){
   await oldTab.tick();
   assert.notDeepEqual(titleItems(oldTab),emptyTitle,'conflict left New story visible');
   assert.deepEqual(titleItems(oldTab),titleItems(fresh),'stale title must now show Continue');
+  assert.deepEqual(await idleTitle.save(),file);
+  await idleTitle.tick();
+  assert.deepEqual(titleItems(idleTitle),titleItems(fresh),'exporting the new save must show Continue');
   // Verify the shared adventure was already loaded before Continue.
   oldTab.control.unreadable=true;
   assert.equal(await oldTab.keys('\n'),9);
@@ -210,7 +218,15 @@ async function damagedDestination(file,advanced){
   assert.deepEqual(await offline.save(),file,'export works without durable storage');
   await offline.keys('k4\n\n');
   assert.equal(offline.page(),0);
-  assert.match(await offline.load(file),/unsaved progress/,'unsaved title should reject import');
+  assert.match(await offline.load(file),/Export save first.*new tab/,'unsaved title should reject import');
+  const blocked=await open();
+  blocked.control.unreadable=true;
+  assert.equal(await blocked.keys('\n'),14);
+  blocked.control.unreadable=false;
+  await blocked.keys('\n\nak4\n\n');
+  assert.match(await blocked.load(file),/Export save first.*new tab/);
+  assert.deepEqual(await blocked.save(),file);
+  assert.equal(blocked.store.writes,0);
   await conflictingAdventures();
   await readFailures(file,advanced);
   await damagedDestination(file,advanced);

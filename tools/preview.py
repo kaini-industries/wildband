@@ -16,7 +16,7 @@ subprocess.run(["em++", "-std=c++17", "-Os", "-DCARDGFX_USE_PSRAM=0",
                 "-Ilib/cardgfx/src", "-Isrc", *sources,
                 "-sENVIRONMENT=web", "-sSINGLE_FILE=1", "-sFILESYSTEM=0",
                 "-sEXPORTED_FUNCTIONS=_wb_init,_wb_page,_wb_overlay,_wb_selected,_wb_waiting,_wb_lamps,_wb_assist,_wb_swap,_wb_frame,_wb_save,_wb_gated,_wb_skipped,_wb_dirty",
-                "-sEXPORTED_RUNTIME_METHODS=HEAPU16", "-o", ".build/wildband.js"], check=True)
+                "-sEXPORTED_RUNTIME_METHODS=HEAPU16,UTF8ToString", "-o", ".build/wildband.js"], check=True)
 wrapper = Path("tools/play.html").read_text()
 if wrapper.count("%%VERSION%%") != 2 or any(
         wrapper.count(marker) != 1 for marker in ("/*WASM*/", "<!--NOTICE-->", "</body>")):

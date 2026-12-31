@@ -5,6 +5,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const asset = file => fs.readFileSync(path.join(__dirname, '../web', file));
+// Also check the actual deployment when the site build is available.
+const site = path.join(__dirname, '../public');
+if (fs.existsSync(path.join(site, 'index.html'))) {
+  const html = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
+  assert(html.includes(asset('install.js').toString()), 'offline setup must arrive with the game');
+  assert(!html.includes('src="/install.js"'));
+  assert(!fs.readFileSync(path.join(site, 'sw.js'), 'utf8').includes('/install.js'));
+}
 const manifest = JSON.parse(asset('manifest.webmanifest'));
 assert.equal(manifest.start_url, '/');
 assert.equal(manifest.display, 'standalone');
@@ -22,7 +30,7 @@ async function worker() {
   const shell = new Set();
   const removed = [];
   const current = 'wildband-shell-123';
-  const files = ['/', '/install.js', '/manifest.webmanifest', ...icons.map(i => i.src)];
+  const files = ['/', '/manifest.webmanifest', ...icons.map(i => i.src)];
   const integrity = Object.fromEntries(files.map(file => [file, 'sha256-test-' + file]));
   let fail = true, claimed = false, activated = false, downloads = [];
   let network = async () => new Response('live</html>');

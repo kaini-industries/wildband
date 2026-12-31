@@ -103,7 +103,7 @@ In the wild, your active companion earns XP from wins and catches. Each level ad
 
 ### Move a browser save
 
-1. Check the orange lamp and **P1** or **P2** on the button. On the trail or at the title, choose **Export save**. Keep the downloaded `.wildband` file. The trail export includes your current steps, even if the browser cannot save locally. If the title cannot verify the latest checkpoint, check the step and trainer counts. Cancel and try exporting again, or accept to keep the copy in memory.
+1. Check the orange lamp and **P1** or **P2** on the button. Choose **Export save** on the trail, at the title, in the trail menu or when a save conflict appears. Keep the downloaded `.wildband` file. The trail export includes your current steps, even if the browser cannot save locally. If the title cannot verify the latest checkpoint, check the step and trainer counts. Cancel and try exporting again, or accept to keep the copy in memory.
 2. On the destination device, close other Wildband tabs and open the game. Select the destination player. **Export a backup of that player’s adventure first** if you want to keep it. Save and exit to the title.
 3. Choose **Import save**, select the file and check the player number, step count and trainer progress. Confirm to replace the selected adventure. Choose **Continue** and check your team. The other player’s slot stays intact.
 
