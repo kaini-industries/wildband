@@ -1,5 +1,6 @@
 #pragma once
 #include "battle.h"
+#include "story.h"
 #include "training.h"
 #include <algorithm>
 #include <cstdio>
@@ -12,6 +13,46 @@ inline constexpr auto leading = "Already leading. Pick another.";
 inline constexpr auto flagLocked = "Win your first duel to unlock";
 inline constexpr auto guardRecover = "Strike while Guard recovers.";
 inline constexpr auto burstCharge = "Burst needs 2 charges. Strike adds 1.";
+
+inline const char* habitat(int id) {
+    constexpr const char* areas[]={"Ember Meadow","Mirror Lake","Kite Ridge"};
+    return areas[int(species(id).affinity)];
+}
+
+struct MapEntry {
+    int site;
+    const char* action;
+    char detail[44];
+    bool tuned=false;
+};
+
+inline MapEntry mapEntry(const Journey& j, int selected) {
+    MapEntry entry{story::target(j,selected),"Track",{}};
+    if (selected==0) {
+        const auto match=circuit::next(j);
+        if (entry.site==story::Grass)
+            std::snprintf(entry.detail,sizeof entry.detail,"First catch: grass east of camp");
+        else std::snprintf(entry.detail,sizeof entry.detail,"%s / %s",match.name,match.place);
+    } else if (selected<=3) {
+        entry.tuned=j.caches & (1<<(selected-1));
+        if (entry.tuned) entry.action="Track story";
+        std::snprintf(entry.detail,sizeof entry.detail,"%s",story::boxes[selected-1].perk);
+    } else {
+        const bool locked=selected==5 && !j.circuit;
+        entry.site=selected==4 ? -1 : j.circuit-1;
+        entry.action=locked ? nullptr : "Fly";
+        std::snprintf(entry.detail,sizeof entry.detail,"%s",selected==4 ? "Return to camp now" :
+                      locked ? flagLocked : "Return to last beaten trainer");
+    }
+    return entry;
+}
+
+struct WildPrompt {
+    const char *key, *text;
+    uint16_t color;
+};
+// The text may reference the caller's scratch buffer.
+WildPrompt wildPrompt(const Journey&, const Encounter&, WildMove, int hit, char (&line)[48]);
 
 inline const char* blockedMove(Action a) {
     return a==Action::Guard ? "Guard on cooldown" :

@@ -119,6 +119,116 @@ async function catchFirst(a) {
   assert.equal(a.page(),REWARD);
 }
 
+async function trailDirections() {
+  const a=await tab(origin());
+  a.c.showBoth(true);
+  for(const [i,p] of a.ports.entries()){
+    a.c.setExpanded(i===1);
+    p.canvas.focus();
+    const other=()=>a.ports[1-i].spoken.textContent, before=other();
+    const text=()=>p.spoken.textContent, enter=()=>p.buttons[10]['aria-description'];
+    await a.keys('\n1\nm');
+    assert.match(text(),/0 of 8 signals.*First catch: grass east of camp.*Enter Track/);
+    await a.keys('2');
+    assert.match(text(),/Start wild fights with 1 charge.*Enter Track.*Selected 2, Sun coil/);
+    assert.equal(enter(),'Track');
+    await a.keys('\n');
+    assert.match(text(),/Gold arrow right.*Find the Sun coil.*Enter Read/);
+    assert.equal(enter(),'Read');
+    await a.keys('\n');
+    assert.match(text(),/Gold arrow right.*Head east into the tall grass/);
+    await a.keys('d');
+    assert.match(text(),/Gold arrow down.*Find the Sun coil.*Enter Read/);
+    await a.keys('m6');
+    assert.match(enter(),/Win your first duel/);
+    assert.doesNotMatch(text(),/Enter Fly/);
+    await a.keys('5');
+    assert.match(text(),/Return to camp now.*Enter Fly/);
+    assert.equal(enter(),'Fly');
+    await a.keys('\ns');
+    assert.match(text(),/Find the Sun coil.*Enter Duel Pico/);
+    assert.equal(enter(),'Duel Pico');
+    await a.keys('i2');
+    assert.match(text(),/Look in Ember Meadow.*Sunchime.*Not caught/);
+    await a.keys('km5\n');
+    // Reach the box using only the announced directions.
+    const moves={up:'w',left:'a',down:'s',right:'d'};
+    for(let n=0;n<60;n++){
+      const step=text().match(/Gold arrow (up|left|down|right)/);
+      if(!step)break;
+      await a.keys(moves[step[1]]);
+    }
+    assert.doesNotMatch(text(),/Gold arrow/);
+    assert.match(text(),/Enter Tune Sun coil/);
+    assert.equal(enter(),'Tune Sun coil');
+    await a.keys('\n1\n3\n\n');
+    assert.match(text(),/Enter Inspect Sun coil/);
+    await a.keys('m2');
+    assert.match(text(),/Already tuned.*Enter Track story/);
+    assert.equal(enter(),'Track story');
+    await a.keys('\nm5\ns\ni\n');
+    for(let n=0;n<12 && a.page(i)===BATTLE;n++){
+      await a.keys('1\n',true);
+      await a.tick(1700);
+    }
+    await a.keys('\nm');
+    assert.match(text(),/1 of 8 signals.*Nell.*West Bridge.*Enter Track/);
+    await a.keys('6');
+    assert.match(text(),/Return to last beaten trainer.*Enter Fly/);
+    await a.keys('\n');
+    assert.match(text(),/Find Nell at West Bridge.*Enter Practice Pico/);
+    assert.equal(other(),before,'movement changed the other console');
+  }
+}
+
+async function accessibleWild() {
+  const a=await tab(origin());
+  a.c.showBoth(true);
+  for(const [i,p] of a.ports.entries()){
+    a.c.setExpanded(i===1);
+    p.canvas.focus();
+    const other=a.ports[1-i].spoken.textContent;
+    const text=()=>p.spoken.textContent, enter=()=>p.buttons[10]['aria-description'];
+    const strike=async()=>{
+      await a.keys('1\n');
+      assert.match(text(),/Resolving move/);
+      assert.doesNotMatch(text(),/Selected|damage|will KO/);
+      await a.tick(1100);
+    };
+    await a.keys('\n1\ndd');
+    await a.tick(250);
+    assert.equal(a.page(i),WILD);
+    assert.match(text(),/Selected 1, Strike\. 4 damage\..*Catch at 6 HP or less/);
+    await a.keys('3');
+    assert.match(text(),/Selected 3, Burst\. Burst needs 2 charges/);
+    assert.doesNotMatch(text(),/damage/);
+    assert.match(enter(),/Burst needs 2 charges/);
+    await strike();
+    await strike();
+    assert.equal(p.buttons[51]['aria-description'],'Burst. 8 damage.');
+    await a.keys('3');
+    assert.match(text(),/12 HP.*Heavy hit!.*Selected 3, Burst\. 8 damage\. Burst for a sure catch next!/);
+    await strike();
+    await a.keys('3');
+    assert.match(text(),/8 HP.*87 percent.*Selected 3, Burst\. 8 damage\. Strike instead\. Burst will KO!/);
+    assert.equal(p.buttons[51]['aria-current'],'true');
+    assert.match(enter(),/Burst will KO!/);
+    await a.keys('1');
+    assert.match(text(),/Selected 1, Strike\. 4 damage\. Strike for a sure catch next!/);
+    assert.doesNotMatch(text(),/will KO/);
+    assert.equal(p.buttons[51]['aria-description'],'Burst. 8 damage.');
+    await strike();
+    assert.match(text(),/4 HP.*100 percent\. Sure catch!.*Selected 4, Catch\. Catch \w+ now!/);
+    await a.keys('1');
+    assert.match(text(),/Catch instead\. This hit will KO!/);
+    await a.keys('4\n');
+    await a.tick(1100);
+    assert.equal(a.page(i),REWARD);
+    assert.match(text(),/Caught/);
+    assert.equal(a.ports[1-i].spoken.textContent,other);
+  }
+}
+
 async function dawnChorus() {
   const store=origin(), a=await tab(store);
   assert.equal(await a.keys('\n\n'),WORLD);
@@ -907,6 +1017,8 @@ if(require.main===module)(async()=>{
   await accessibleDetails();
   await upgrade();
   await inputs();
+  await trailDirections();
+  await accessibleWild();
   await dawnChorus();
   await accessibleDuel();
   await suspendedDuel(true);

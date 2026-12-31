@@ -55,6 +55,26 @@ wb::SaveRevision transfer;
 }
 
 #if defined(__EMSCRIPTEN__)
+const char* wb::Game::browserTrailAction() const {
+    if (page_==Page::Map) {
+        const auto entry=screen::mapEntry(trip_,cursor_);
+        return entry.action ? entry.action : "";
+    }
+    if (page_!=Page::World || approaching_) return "";
+    const char* verb=worldAction();
+    if (!verb) return "";
+    const int trainer=world::trainer(trip_.x,trip_.y);
+    const int box=world::cache(trip_.x,trip_.y);
+    if (trainer<0 && box<0) return verb;
+    static char action[48];
+    if (trainer>=0) {
+        Journey view=trip_;
+        if (trainer!=story::LastTrainer || trip_.circuit!=circuit::Stages) view.circuit=trainer;
+        std::snprintf(action,sizeof action,"%s %s",verb,circuit::next(view).name);
+    } else std::snprintf(action,sizeof action,"%s %s",verb,story::boxes[box].name);
+    return action;
+}
+
 const char* wb::Game::browserRestriction(int choice) const {
     if (overlay_ != Overlay::None || animation_ || choice < 0 || choice >= Count) return "";
     switch (page_) {
@@ -74,8 +94,44 @@ const char* wb::Game::browserRestriction(int choice) const {
     }
 }
 
-// Read by the browser immediately after an input or screen change.
+// Keep the adventure's save state alongside the current screen and any
+// short-lived trail notice. The title and confirmation prompts have their
+// own actions. Unrelated CPU and link battles never save a journey.
 const char* wb::Game::browserStatus() const {
+    const char* page = browserPageStatus();
+    if (page_ == Page::SaveWarning || (page_ < Page::World &&
+        !(page_ == Page::Battle && mode_ == Story))) return page;
+    const char* warning = trailSaveNotice();
+    const char* notice = showingNotice() ? notice_ : nullptr;
+    if (notice && warning && !std::strcmp(notice,warning)) notice = nullptr;
+    if (!notice && !warning) return page;
+    const char* advice = "";
+    switch (write_) {
+    case WriteSave::Saved:
+        if (warning && dirty_) advice = " Changes pending.";
+        break;
+    case WriteSave::Partial:
+        if (dirty_) warning = "One copy left. Changes pending. P to save.";
+        break;
+    case WriteSave::Conflict: advice = " Unsaved changes may be lost."; break;
+    case WriteSave::Missing: case WriteSave::Damaged: case WriteSave::BackupOnly:
+        advice = " Press P on the trail to restore. Export save before closing."; break;
+    case WriteSave::Offline: case WriteSave::Newer:
+        advice = " Export save before closing."; break;
+    case WriteSave::ReadError: case WriteSave::WriteError: case WriteSave::Busy:
+        warning = write_ == WriteSave::ReadError ? "Read failed. Save unverified." :
+                  write_ == WriteSave::WriteError ? "Write failed." : "Save skipped.";
+        advice = " Press P on the trail to retry. Export save before closing."; break;
+    }
+    static char status[768];
+    const auto len = std::strlen(page);
+    const char* separator = len && std::strchr(".?!",page[len-1]) ? " " : ". ";
+    std::snprintf(status,sizeof status,"%s%s%s%s%s%s",page,separator,notice ? notice : "",
+                  notice && warning ? " " : "",warning ? warning : "",advice);
+    return status;
+}
+
+const char* wb::Game::browserPageStatus() const {
     static char line[512];
     if (overlay_ == Overlay::Flee) return "Flee this encounter?";
     if (overlay_ == Overlay::Quit) return "Leave this battle?";
@@ -101,6 +157,8 @@ const char* wb::Game::browserStatus() const {
     case Page::Home:
         if (write_ == WriteSave::Partial) return "Title. One copy saved. Continue, then press P to repair";
         if (saveFailed()) return "Title. Unsaved game in memory. Export save before closing";
+        if (saved_ == ReadSave::Recovered && !revision_.legacy)
+            return "Title. One copy left. Continue, then press P to repair";
         return "Title";
     case Page::Rival: return "CPU difficulty";
     case Page::Team: return pickingReserve_ ? "Choose reserve" : "Choose lead";
@@ -164,12 +222,26 @@ const char* wb::Game::browserStatus() const {
     }
     case Page::Error: return problem_;
     case Page::Starter: return "Choose starter";
-    case Page::World:
-        std::snprintf(line,sizeof line,"%s. Column %d, row %d. %s. %s",
-                      world::area(trip_.x,trip_.y),trip_.x+1,trip_.y+1,goal(),notice_ ? notice_ : "");
+    case Page::World: {
+        const int x=trip_.x, y=trip_.y, dest=destination();
+        // Like world::guide, accept any grass patch for the first catch.
+        const int step=dest==story::Grass && world::wild(x,y) ? -1 : world::nextStep(x,y,dest);
+        constexpr const char* arrows[]={"Gold arrow down. ","Gold arrow left. ","Gold arrow right. ","Gold arrow up. "};
+        const char* task=goal();
+        const char* action=browserTrailAction();
+        std::snprintf(line,sizeof line,"%s. Column %d, row %d. %s%s%s",
+                      world::area(x,y),x+1,y+1,step<0 ? "" : arrows[step],task,std::strchr(task,'!') ? "" : ".");
+        const auto used=std::strlen(line);
+        if (approaching_) std::snprintf(line+used,sizeof line-used," Something stirs in the grass!");
+        else if (*action && !std::strstr(task,"ENTER "))
+            std::snprintf(line+used,sizeof line-used," Enter %s.",action);
         return line;
+    }
     case Page::Pack:
-        if (!trip_.level[cursor_]) return "Team";
+        if (!trip_.level[cursor_]) {
+            std::snprintf(line,sizeof line,"Team. Look in %s",screen::habitat(cursor_));
+            return line;
+        }
         std::snprintf(line,sizeof line,"Team. Level %d%s",trip_.level[cursor_],cursor_==trip_.lead ? ", lead" : "");
         return line;
     case Page::TrailMenu: return "Trail menu";
@@ -178,7 +250,7 @@ const char* wb::Game::browserStatus() const {
         const int odds = chance(trip_,foe_);
         std::snprintf(line,sizeof line,"Wild %s, %d HP. You have %d HP, %d charge. Catch chance %d percent%s",
                       species(foe_.id).name,foe_.hp,foe_.playerHP,foe_.charge,odds,
-                      odds!=100 && foe_.turn%3==0 ? ". Heavy hit!" : "");
+                      odds==100 ? ". Sure catch!" : foe_.turn%3==0 ? ". Heavy hit!" : "");
         return line;
     }
     case Page::Reward: return foe_.log;
@@ -190,7 +262,19 @@ const char* wb::Game::browserStatus() const {
                       prompt.enter,prompt.back ? prompt.back : prompt.enter);
         return line;
     }
-    case Page::Map: return "Map";
+    case Page::Map: {
+        const auto entry=screen::mapEntry(trip_,cursor_);
+        if (trip_.circuit==circuit::Stages) std::snprintf(line,sizeof line,"Map. On air");
+        else std::snprintf(line,sizeof line,"Map. %d of 8 signals",trip_.circuit);
+        // The controls already announce the reason a locked flag is unavailable.
+        if (entry.action) {
+            const auto used=std::strlen(line);
+            std::snprintf(line+used,sizeof line-used,". %s%s%s Enter %s",
+                          entry.detail,std::strchr(entry.detail,'.') ? "" : ".",
+                          entry.tuned ? " Already tuned." : "",entry.action);
+        }
+        return line;
+    }
     case Page::Challenge:
         std::snprintf(line,sizeof line,"%s. %s. Your team. %s and %s. Rival team. %s and %s. %s.",
                       match_.name, !canAssist() ? "Tower encore" :
@@ -202,8 +286,8 @@ const char* wb::Game::browserStatus() const {
     case Page::Tune: {
         const auto& box = story::boxes[box_];
         if (!lamps()) {
-            std::snprintf(line,sizeof line,"Signal box tuned. %s. All %d lamps on. %s %s Enter or K returns to the trail.",
-                          box.name,box_+4,box.perk,saveFailed() ? saveMessage() : "Upgrade active.");
+            std::snprintf(line,sizeof line,"Signal box tuned. %s. All %d lamps on. %s Upgrade active. Enter or K returns to the trail.",
+                          box.name,box_+4,box.perk);
             return line;
         }
         std::snprintf(line,sizeof line,"Signal box. %s. Lamps",box.name);
@@ -259,6 +343,8 @@ int wb_dirty(int i) { return games[i&1]->dirty(); }
 #if defined(__EMSCRIPTEN__)
 EMSCRIPTEN_KEEPALIVE uint8_t* wb_transfer() { return transfer.bytes; }
 EMSCRIPTEN_KEEPALIVE const char* wb_status(int i) { return games[i&1]->browserStatus(); }
+EMSCRIPTEN_KEEPALIVE const char* wb_trail_action(int i) { return games[i&1]->browserTrailAction(); }
+EMSCRIPTEN_KEEPALIVE int wb_notice(int i) { return games[i&1]->showingNotice(); }
 EMSCRIPTEN_KEEPALIVE int wb_can_continue(int i) { return wb::caught(games[i&1]->journey()) != 0; }
 EMSCRIPTEN_KEEPALIVE const char* wb_save_action(int i,int confirm) {
     const auto prompt = games[i&1]->savePrompt();
@@ -266,6 +352,26 @@ EMSCRIPTEN_KEEPALIVE const char* wb_save_action(int i,int confirm) {
 }
 EMSCRIPTEN_KEEPALIVE int wb_preparing(int i) { return games[i&1]->link().preparing(); }
 EMSCRIPTEN_KEEPALIVE const char* wb_restriction(int i,int choice) { return games[i&1]->browserRestriction(choice); }
+EMSCRIPTEN_KEEPALIVE const char* wb_wild_preview(int i,int choice) {
+    const auto& game = *games[i&1];
+    if (game.page()!=wb::Page::Wild || game.covered() || game.animating() || choice<0 || choice>=4) return "";
+    const auto& trip = game.journey();
+    const auto& foe = game.wild();
+    const auto move = wb::WildMove(choice);
+    const int hit = available(trip,foe,move) ? damage(trip,foe,move) : 0;
+    static char preview[96];
+    preview[0] = 0;
+    if (hit) std::snprintf(preview,sizeof preview,"%d damage.",hit);
+    if (choice==game.selected()) {
+        char line[48];
+        const auto prompt = wb::screen::wildPrompt(trip,foe,move,hit,line);
+        if (std::strcmp(prompt.text,game.browserRestriction(choice))!=0) {
+            const auto used = std::strlen(preview);
+            std::snprintf(preview+used,sizeof preview-used,"%s%s",hit ? " " : "",prompt.text);
+        }
+    }
+    return preview;
+}
 EMSCRIPTEN_KEEPALIVE int wb_assisting(int i) { return games[i&1]->assisting(); }
 EMSCRIPTEN_KEEPALIVE int wb_export(int i) { return int(games[i&1]->exportJourney(transfer)); }
 EMSCRIPTEN_KEEPALIVE int wb_pending_save(int i) { return int(games[i&1]->pendingSave()); }

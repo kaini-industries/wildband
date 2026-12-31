@@ -1,5 +1,6 @@
 #include "game.h"
 #include "world.h"
+#include <cstring>
 
 namespace wb {
 void Game::toast(const char* message) {
@@ -29,7 +30,19 @@ const char* Game::saveMessage() const {
     return "Unsaved.";
 }
 
+const char* Game::trailSaveNotice() const {
+    if (saveFailed()) return saveMessage();
+    if (revision_.legacy) return "Older save. I Check team, then P.";
+    return saved_ == ReadSave::Recovered ? "One copy left. P to repair." : nullptr;
+}
+
 bool Game::storeTrip(WriteSave replace) {
+    // A tab can retry before the previous warning fades. Keep unrelated
+    // trail notices but retire the old warning before updating the status.
+    if (page_ == Page::World && notice_) {
+        const auto prior = trailSaveNotice();
+        if (prior && !std::strcmp(notice_, prior)) notice_ = nullptr;
+    }
     // An I/O error at startup could hide an existing save. Never overwrite it.
     const bool offline = saved_ == ReadSave::Unavailable && !revision_.bytes[0];
     write_ = offline ? WriteSave::Offline : writeSave(slot_, trip_, revision_, replace);
@@ -38,7 +51,7 @@ bool Game::storeTrip(WriteSave replace) {
         dirty_ = false; // The journey itself was verified. Only the backup needs work.
     }
     if (saveFailed()) {
-        if (page_ == Page::World) toast(saveMessage());
+        if (page_ == Page::World && !notice_) toast(saveMessage());
         return false;
     }
     saved_ = ReadSave::Loaded;
@@ -125,10 +138,8 @@ void Game::enterTrail() {
         if (tracking_ && (trip_.caches & (1 << (tracking_-1)))) tracking_ = 0;
         // Leave a surviving checkpoint untouched until an explicit save or
         // a gameplay change. Another tab may still have the lost progress.
-        const bool recovered = saved_ == ReadSave::Recovered;
         if (!saveSupported()) write_ = WriteSave::Offline;
-        toWorld(saveFailed() ? saveMessage() : revision_.legacy ? "Older save. I Check team, then P." :
-                recovered ? "One copy left. P to repair." : nullptr);
+        toWorld(trailSaveNotice());
     } else {
         if (!saveSupported()) saved_ = ReadSave::Unavailable;
         if (saved_ == ReadSave::Empty) go(Page::Starter,3); // Bramble is easy to learn.

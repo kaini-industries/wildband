@@ -451,6 +451,9 @@ function flushGames(){
     cancelInput(p);
     if(p.saving)return;
     if(!Module._wb_dirty(i))return;
+    // The first frame after resume must report the checkpoint result,
+    // including a skipped lock, even if no key or page change follows.
+    p.refreshStatus=true;
     p.saving=true;
     withSlot(i,lock=>{
       p.saving=false;
@@ -566,18 +569,25 @@ function announce(i,p,key){
   for(let n=0;n<6;n++){
     const b=p.buttons[49+n], label=b.disabled?'':options?.[n]||'';
     const reason=label?Module.UTF8ToString(Module._wb_restriction(i,n)):'';
-    const choice=reason?label+'. '+reason:label;
+    let choice=reason?label+'. '+reason:label;
+    if(label && p.page===12){
+      const preview=Module.UTF8ToString(Module._wb_wild_preview(i,n));
+      if(preview)choice+=(/[.?!]$/.test(choice)?' ':'. ')+preview;
+    }
     const current=!!choice && n===p.selected;
     if(b.choice!==choice)b.setAttribute('aria-description',choice);
     if(b.current!==current)b.setAttribute('aria-current',String(current));
     b.choice=choice;b.current=current;
     if(current && p.page!==18 && p.page!==19){
-      status+='. Selected '+(n+1)+', '+choice;
-      restriction=reason;
+      status+=(/[.?!]$/.test(status)?' ':'. ')+'Selected '+(n+1)+', '+choice;
+      restriction=reason || (p.page===12?choice:'');
     }
   }
   const warning=p.page===14;
-  p.buttons[10].setAttribute('aria-description',warning?Module.UTF8ToString(Module._wb_save_action(i,1)):restriction);
+  const trail=p.page===9 || p.page===15;
+  const action=warning?Module.UTF8ToString(Module._wb_save_action(i,1)):
+    trail?Module.UTF8ToString(Module._wb_trail_action(i)):restriction;
+  p.buttons[10].setAttribute('aria-description',action || restriction);
   p.buttons[107].setAttribute('aria-description',warning?Module.UTF8ToString(Module._wb_save_action(i,0)):'');
   if(p.spoken.textContent!==status)p.spoken.textContent=status;
 }
@@ -596,7 +606,10 @@ function frame(i,ms){
   if(transition)p.queue.length=0;
   // A peer can confirm while both the lobby page and its controls stay the same.
   const preparing=page===4 && !!Module._wb_preparing(i);
-  const updateStatus=transition || p.selected!==selected || key || p.refreshStatus || p.preparing!==preparing;
+  const notice=page===9 && !!Module._wb_notice(i);
+  const updateStatus=transition || p.selected!==selected || key || p.refreshStatus ||
+    p.preparing!==preparing || p.notice!==notice;
+  p.notice=notice;
   p.preparing=preparing;
   if(transition || p.selected!==selected)resetGestures(p);
   p.selected=selected;

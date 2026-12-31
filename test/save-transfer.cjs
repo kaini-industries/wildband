@@ -108,6 +108,7 @@ async function conflictingAdventures(){
     assert.match(a.ports[0].spoken.textContent,/Exit unsaved.*Save changed.*Enter Leave unsaved.*K Retry menu/);
     assert.deepEqual(await a.save(),local,'conflict warning must allow Export');
     assert.equal(await a.keys('k'),11);
+    assert.match(a.ports[0].spoken.textContent,/Trail menu.*Save changed.*Export first.*Save and exit/);
     assert.deepEqual(await a.save(),local,'retry menu must allow Export');
     assert.equal(await a.keys('4\n\n'),0,'Leave unsaved');
     assert.match(a.ports[0].spoken.textContent,/Unsaved game in memory.*Continue/);
@@ -128,11 +129,105 @@ async function conflictingAdventures(){
     assert.deepEqual(await a.save(),local,'failed reload lost the old adventure');
     a.control.unreadable=false;
     assert.match(await a.load(local),/Shared save loaded/);
+    await a.tick();
+    assert.doesNotMatch(a.ports[0].spoken.textContent,/Unsaved|Save changed/);
     assert.deepEqual(await a.save(),replacement);
     assert.deepEqual(a.store.records,shared,'conflict resolution wrote without an import');
     assert.match(await a.load(local),/save imported/);
     assert.deepEqual(await b.save(),local,'explicit restore did not persist');
   }
+}
+
+async function autosaveFeedback(){
+  for(const failure of ['catch','lead','write']){
+    const a=await open();
+    const spoken=()=>a.ports[0].spoken.textContent;
+    const compete=async()=>{
+      const b=await open(a.store);
+      await b.keys('\nap'); // continue, walk left and save the competing branch
+    };
+    const checkWarning=()=>{
+      const message=spoken();
+      const cause=failure==='write'?'Write failed':'Save changed';
+      assert.equal(message.split(cause).length,2,message);
+      assert.match(message,/Export/);
+      assert.doesNotMatch(message,/Progress saved/);
+    };
+    await a.keys('\n\ndd');
+    assert.equal(await a.tick(250),12);
+    if(failure==='catch')await compete();
+    if(failure==='write')a.control.unwritable=true;
+    for(const move of '1114'){
+      await a.keys(move+'\n');
+      await a.tick(1100);
+    }
+    assert.equal(a.page(),13);
+    assert.match(spoken(),/Caught Sunchime.*XP/);
+    if(failure==='lead')assert.doesNotMatch(spoken(),/Save changed/);
+    else checkWarning();
+    await a.keys('t2');
+    if(failure==='lead')await compete();
+    const shared=new Map(a.store.records);
+    await a.keys('\n');
+    assert.match(spoken(),/Column .*row .*Lead ready for the trail/);
+    checkWarning();
+    for(let i=0;i<3;i++)await a.tick(950);
+    assert.doesNotMatch(spoken(),/Lead ready/);
+    checkWarning();
+    for(const key of 'akkp'){
+      await a.keys(key);
+      checkWarning();
+      if(a.page()===11)assert.match(spoken(),/Trail menu.*Selected 1, Resume/);
+    }
+    assert.deepEqual(a.store.records,shared);
+    const local=await a.save();
+    assert.equal(local[11],1);
+    assert.equal(local.readUInt32LE(24),3);
+    if(failure==='write'){
+      a.control.unwritable=false;
+      await a.keys('k3\n');
+      assert.match(spoken(),/Progress saved/);
+      assert.doesNotMatch(spoken(),/Write failed|Export/);
+      assert.deepEqual(await (await open(a.store)).save(),local);
+    }
+  }
+}
+
+async function lifecycleFeedback(){
+  const a=await open();
+  a.c.showBoth(true);a.c.focusBoard(1);
+  const spoken=()=>a.ports[1].spoken.textContent;
+  const resume=async()=>{
+    await a.hide(true);await a.hide(false);await a.tick();
+    assert.doesNotMatch(a.ports[0].spoken.textContent,/failed|skipped|One copy|Export/);
+  };
+  a.control.failedKey='wildband.trail1b';
+  await a.keys('\n\n');
+  assert.match(spoken(),/One copy saved.*P to retry/);
+  await a.keys('ak');
+  assert.match(spoken(),/One copy left.*Changes pending/);
+  assert.doesNotMatch(spoken(),/Progress saved|One copy saved/);
+  a.control.failedKey=null;
+  await resume();
+  assert.doesNotMatch(spoken(),/One copy|Changes pending/);
+  await a.keys('ka');
+  a.store.busy.add('wildband.journey1');
+  await resume();
+  assert.match(spoken(),/Save skipped.*Export/);
+  a.store.busy.clear();
+  // Acknowledged writes can still fail their read-back verification.
+  const storage=a.c.localStorage, write=storage.setItem;
+  const writes=a.store.writes;
+  storage.setItem=(k,v)=>{write(k,v);a.control.unreadable=true};
+  await resume();
+  assert.equal(a.store.writes,writes+1);
+  assert.match(spoken(),/Read failed.*unverified.*Export/);
+  assert.doesNotMatch(spoken(),/Progress saved|One copy saved/);
+  storage.setItem=write;
+  a.control.unreadable=false;
+  await resume();
+  assert.doesNotMatch(spoken(),/skipped|failed|unverified|Export/);
+  assert.equal(a.c.Module._wb_dirty(1),0);
 }
 
 async function readFailures(file,advanced){
@@ -352,6 +447,7 @@ async function damagedDestination(file,advanced){
   assert.match(await offline.load(file),/Web Locks/);
   assert.equal(offline.store.writes,0);
   await offline.keys('\n\n\na');
+  assert.match(offline.ports[0].spoken.textContent,/Storage offline.*Export save/);
   assert.deepEqual(await offline.save(),file,'export works without durable storage');
   await offline.keys('k4\n\n');
   assert.equal(offline.page(),0);
@@ -365,6 +461,8 @@ async function damagedDestination(file,advanced){
   assert.deepEqual(await blocked.save(),file);
   assert.equal(blocked.store.writes,0);
   await savePrompts(file,advanced);
+  await autosaveFeedback();
+  await lifecycleFeedback();
   await conflictingAdventures();
   await newerDuringPlay();
   await readFailures(file,advanced);

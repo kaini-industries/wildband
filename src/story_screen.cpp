@@ -55,9 +55,9 @@ void meter(Canvas& c,int x,int y,int w,int n,int total,Color col) {
     }
 }
 void map(Canvas& c,const Journey& j,int selected,uint32_t now) {
-    const int id=selected==4?-1:selected==5?j.circuit-1:story::target(j,selected);
-    const bool locked=selected==5 && !j.circuit;
-    const auto match=circuit::next(j);
+    const auto entry=screen::mapEntry(j,selected);
+    const int id=entry.site;
+    const bool locked=!entry.action;
     char line[44];
     std::snprintf(line,sizeof line,"%d/8 SIGNALS",std::min<int>(j.circuit,8));
     heading(c,"THE DAWN CHORUS",j.circuit==9?"ON AIR":line);
@@ -100,17 +100,9 @@ void map(Canvas& c,const Journey& j,int selected,uint32_t now) {
         c.drawText(143,y+3,line,hot?ink:got?mint:i==5&&!j.circuit?ice:paper);
         if(got) c.fillRect(228,y+5,4,4,hot?ink:mint);
     }
-    if(selected==0) {
-        if(id==story::Grass) std::snprintf(line,sizeof line,"First catch: grass east of camp");
-        else std::snprintf(line,sizeof line,"%s / %s",match.name,match.place);
-    } else if(selected<=3) {
-        std::snprintf(line,sizeof line,"%s",story::boxes[selected-1].perk);
-    } else std::snprintf(line,sizeof line,"%s",selected==4?"Return to camp now":locked?
-                         screen::flagLocked:"Return to last beaten trainer");
-    center(c,120,108,line,locked?ice:mint);
-    const bool tuned=selected>=1 && selected<=3 && (j.caches & (1<<(selected-1)));
-    footer(c,locked?"I Journal     K Back":tuned?"ENTER Story    I Journal    K Back":
-           selected<4?"ENTER Track    I Journal    K Back":"ENTER Fly      I Journal    K Back");
+    center(c,120,108,entry.detail,locked?ice:mint);
+    if(!locked) std::snprintf(line,sizeof line,"ENTER %-9sI Journal    K Back",entry.tuned?"Story":entry.action);
+    footer(c,locked?"I Journal     K Back":line);
 }
 
 void journal(Canvas& c,const Journey& j,int index,uint32_t now) {

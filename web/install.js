@@ -1,15 +1,9 @@
 // Only the hosted edition loads this file. Storage or installation may be
 // disabled by the browser, but neither is needed to start playing.
 (() => {
-  const actions = document.querySelector('#webActions');
-  if (!actions) return;
-  const tip = document.querySelector('#tip');
-  if (tip?.textContent === 'Starting the game…')
-    tip.textContent += ' If the game doesn’t start, reload online.';
   const status = document.createElement('small');
   status.id = 'offlineStatus';
   status.setAttribute('role', 'status');
-  actions.append(status);
 
   // An interrupted first visit may end before the game script closes. Only
   // retry when the new controller has a full copy. A controlled reload,
@@ -22,18 +16,29 @@
     window.location.reload();
   }
 
-  // Show the check immediately, even if the rest of the page never arrives.
-  // Keep Export and Import first in the reading and tab order, even if a
-  // broken connection prevents DOMContentLoaded from ever firing.
+  // The installer runs in the head. Attach the controls once the footer
+  // exists, keeping Export and Import first in the reading and tab order.
   const install = document.createElement('button');
+  let pending, fallback;
   function placeActions() {
-    if (!status.nextSibling) return;
-    if (install.parentNode) actions.append(install);
-    actions.append(status);
+    const actions = document.querySelector('#webActions');
+    if (!actions) return;
+    fallback?.remove();
+    fallback = null;
+    if (status.parentNode !== actions || status.nextSibling) actions.append(status);
+    if (pending && install.nextSibling !== status) actions.insertBefore(install, status);
   }
   function checkStartup() {
     clearTimeout(startupTimer);
     placeActions();
+    // A cut in the stylesheet can leave the body empty. Give the player a
+    // way out even when the second download fails or storage is unavailable.
+    if (!status.parentNode && !fallback && document.body && !document.querySelector('#tip')) {
+      fallback = document.createElement('p');
+      fallback.setAttribute('role', 'status');
+      fallback.textContent = 'Wildband didn’t finish loading. Reconnect and reload online.';
+      document.body.prepend(fallback);
+    }
     waitingForGame = false;
     recover();
   }
@@ -126,7 +131,6 @@
   install.type = 'button';
   install.textContent = 'Install';
   install.setAttribute('aria-label', 'Install Wildband');
-  let pending;
   function reset() {
     pending = null;
     install.remove();
@@ -134,7 +138,7 @@
   window.addEventListener('beforeinstallprompt', event => {
     event.preventDefault();
     pending = event;
-    actions.insertBefore(install, status);
+    placeActions();
   });
   window.addEventListener('appinstalled', reset);
   install.addEventListener('click', async () => {

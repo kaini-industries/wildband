@@ -11,7 +11,10 @@ if (fs.existsSync(path.join(site, 'index.html'))) {
   const html = fs.readFileSync(path.join(site, 'index.html'), 'utf8');
   const installer = '<script>\n' + asset('install.js') + '\n</script>';
   assert(html.indexOf('id="webActions"') < html.indexOf('</footer>'));
-  assert(html.indexOf('</footer>') < html.indexOf(installer));
+  const early = Buffer.from(html).subarray(0, 16384).toString();
+  assert.ok(early.includes(installer), 'a 16 KiB first response must include the complete installer');
+  assert(html.indexOf(installer) < html.indexOf('<style>'));
+  assert.match(html, /id="tip"[^>]*>Starting the game…[^<]*reload online/);
   assert.equal(html.indexOf(installer), html.indexOf('<script>'), 'offline setup must run first');
   assert(!html.includes('src="/install.js"'));
   assert(!fs.readFileSync(path.join(site, 'sw.js'), 'utf8').includes('/install.js'));
@@ -260,6 +263,34 @@ function startup() {
   }
 }
 
+function earlyDocument() {
+  // The first response ended inside the style block. There is no footer
+  // yet and the worker's first attempt to fetch the game fails as well.
+  const p = page();
+  const document = p.context.document;
+  const notices = [];
+  document.querySelector = () => null;
+  document.body = {prepend(node) { notices.push(node); }};
+  document.createElement = () => ({setAttribute() {}, remove() { notices.pop(); }});
+  p.workers.controller = p.worker;
+  p.fire('controllerchange');
+  p.replies.at(-1)(false);
+  p.timers.get(5000)();
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].textContent, /reload online/);
+  assert.equal(p.reloads(), 0);
+  p.fire('online');
+  p.replies.at(-1)(true);
+  assert.equal(p.reloads(), 1);
+  // A slow original response can finish before the replacement arrives.
+  const actions = {append(node) { node.parentNode = this; }};
+  document.querySelector = () => actions;
+  p.fire('DOMContentLoaded');
+  assert.equal(p.status.parentNode, actions);
+  assert.equal(notices.length, 0);
+  assert.equal(p.reloads(), 1);
+}
+
 async function pendingReconnect() {
   const p = page({started:true});
   p.fire('DOMContentLoaded');
@@ -301,6 +332,7 @@ function readiness() {
 }
 
 startup();
+earlyDocument();
 readiness();
 Promise.all([worker(), installPrompt(), pendingReconnect()]).then(() =>
   console.log('Offline shell passed: startup, readiness, updates, retry, repairs, fallback and install prompt.'));

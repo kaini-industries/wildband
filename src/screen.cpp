@@ -488,8 +488,7 @@ void Game::drawPack(Canvas& c) const {
         int fill=goal?149*trip_.xp[cursor_]/goal:149;
         if(fill) c.fillRect(79,106,fill,6,mint);
     } else {
-        const char* const areas[]={"Ember Meadow","Mirror Lake","Kite Ridge"};
-        std::snprintf(line,sizeof(line),"Look in %s",areas[int(species(cursor_).affinity)]);
+        std::snprintf(line,sizeof(line),"Look in %s",screen::habitat(cursor_));
         center(c,120,105,line,mint);
     }
     foot(c,level?"1-6 Select   ENTER Lead   K Back":"1-6 Select   Not caught   K Back");
@@ -525,6 +524,12 @@ Game::SavePrompt Game::savePrompt() const {
             "to replace the missing or bad data?","Restore","Cancel"};
 }
 
+const char* Game::worldAction() const {
+    if (world::wild(trip_.x,trip_.y)) return "Search";
+    if (const auto verb=interact()) return verb;
+    return world::hint(trip_.x,trip_.y) ? "Read" : nullptr;
+}
+
 void Game::adventureScreen(Canvas& c) const {
     char line[48];
     const auto& j=trip_;
@@ -556,9 +561,7 @@ void Game::adventureScreen(Canvas& c) const {
         else if(notice_) foot(c,notice_,older || (failed && !std::strcmp(notice_,saveMessage()))?orange:mint);
         else if(write_==WriteSave::Conflict || write_==WriteSave::Busy) foot(c,saveMessage(),orange);
         else {
-            const char* verb=world::wild(j.x,j.y)?"Search":interact();
-            if(!verb && world::hint(j.x,j.y)) verb="Read";
-            if(verb) shortcut(c,4,"ENTER",verb,mint);
+            if(const auto verb=worldAction()) shortcut(c,4,"ENTER",verb,mint);
             else shortcut(c,4,"WASD","Move");
             shortcut(c,106,"M","Map");
             shortcut(c,150,"I","Team");
@@ -759,54 +762,59 @@ void Game::drawWild(Canvas& c) const {
         else std::snprintf(line,sizeof(line),"-%d HP",damage(trip_,foe_,move));
         right(c,x+110,y+4,line,hot?ink:enabled?mint:dim);
     }
-    // Give an actionable prompt for the selected move, including when
-    // a number key would select a move that can't be confirmed yet.
-    const auto hint=catchHint(trip_,foe_,selection);
+    const auto prompt=screen::wildPrompt(trip_,foe_,selection,hit,line);
+    if(prompt.key) shortcut(c,4,prompt.key,prompt.text,prompt.color);
+    else foot(c,prompt.text,prompt.color);
+}
+
+// Keep the visible shortcut and the spoken advice in sync, including
+// suggestions to use a different move when the selection is unavailable.
+screen::WildPrompt screen::wildPrompt(const Journey& j, const Encounter& foe, WildMove selection,
+                                      int hit, char (&line)[48]) {
+    const int odds=chance(j,foe);
+    const auto hint=catchHint(j,foe,selection);
     if(hint==CatchHint::FinishStrike || hint==CatchHint::FinishBurst) {
         const bool burst=hint==CatchHint::FinishBurst;
         const auto move=burst?WildMove::Burst:WildMove::Strike;
-        shortcut(c,4,selection==move?"ENTER":burst?"3":"1",
-                 burst?"Burst wins this turn!":"Strike wins this turn!",gold);
+        return {selection==move?"ENTER":burst?"3":"1",
+                burst?"Burst wins this turn!":"Strike wins this turn!",gold};
     } else if(hint==CatchHint::Run) {
-        shortcut(c,4,"K","Run. A counter will KO you.",orange);
+        return {"K","Run. A counter will KO you.",orange};
     } else if(hint==CatchHint::Guard) {
-        shortcut(c,4,selection==WildMove::Guard?"ENTER":"2",
-                 hit>=foe_.hp?"Guard. This hit will KO the foe!":"Guard blocks a lethal hit.",orange);
+        return {selection==WildMove::Guard?"ENTER":"2",
+                hit>=foe.hp?"Guard. This hit will KO the foe!":"Guard blocks a lethal hit.",orange};
     } else if(hint==CatchHint::Risk) {
         std::snprintf(line,sizeof(line),"Catch %d%%. Miss = KO. K Run",odds);
-        shortcut(c,4,selection==WildMove::Catch?"ENTER":"4",line,orange);
+        return {selection==WildMove::Catch?"ENTER":"4",line,orange};
     } else if(selection==WildMove::Catch && odds==100) {
-        std::snprintf(line,sizeof(line),"Catch %s now!",species(wild).name);
-        shortcut(c,4,"ENTER",line,gold);
-    } else if(odds && hit>=foe_.hp) {
-        if(odds<100 && damage(trip_,foe_,WildMove::Strike)<foe_.hp)
-            shortcut(c,4,"1","Strike instead. Burst will KO!",orange);
-        else shortcut(c,4,"4","Catch instead. This hit will KO!",orange);
+        std::snprintf(line,sizeof(line),"Catch %s now!",species(foe.id).name);
+        return {"ENTER",line,gold};
+    } else if(odds && hit>=foe.hp) {
+        if(odds<100 && damage(j,foe,WildMove::Strike)<foe.hp)
+            return {"1","Strike instead. Burst will KO!",orange};
+        return {"4","Catch instead. This hit will KO!",orange};
     } else if(odds==100) {
-        shortcut(c,4,"4","Select Catch, then press ENTER",gold);
+        return {"4","Select Catch, then press ENTER",gold};
     } else if(selection==WildMove::Catch) {
-        if(odds) shortcut(c,4,"ENTER","Try now. Strike raises the odds.",gold);
-        else if(xpGoal(leadLv)) shortcut(c,4,"1","Strike for XP. Already caught.");
-        else {
-            bool canTrain=false;
-            for(auto lv:trip_.level) if(xpGoal(lv)) canTrain=true;
-            shortcut(c,4,"K",canTrain?"Run, then I to switch leads.":"Run. Already caught, max level.");
-        }
+        if(odds) return {"ENTER","Try now. Strike raises the odds.",gold};
+        if(xpGoal(j.level[j.lead])) return {"1","Strike for XP. Already caught.",ice};
+        bool canTrain=false;
+        for(auto lv:j.level) if(xpGoal(lv)) canTrain=true;
+        return {"K",canTrain?"Run, then I to switch leads.":"Run. Already caught, max level.",ice};
     } else if(selection==WildMove::Guard) {
-        if(foe_.guarded) shortcut(c,4,"1",screen::guardRecover);
-        else shortcut(c,4,"ENTER",id==4 && foe_.charge<2?"Block all hits and gain charge":"Block all damage this turn",mint);
+        if(foe.guarded) return {"1",guardRecover,ice};
+        return {"ENTER",j.lead==4 && foe.charge<2?"Block all hits and gain charge":"Block all damage this turn",mint};
     } else if(selection==WildMove::Burst && !hit) {
-        foot(c,screen::burstCharge);
+        return {nullptr,burstCharge,ice};
     } else if(odds) {
         if(hint==CatchHint::SureNext)
-            std::snprintf(line,sizeof(line),"%s for a sure catch next!",actions[cursor_]);
+            std::snprintf(line,sizeof(line),"%s for a sure catch next!",actions[int(selection)]);
         else
-            std::snprintf(line,sizeof(line),"%s   Catch at %d HP or less",actions[cursor_],target);
-        shortcut(c,4,"ENTER",line,gold);
-    } else {
-        shortcut(c,4,"ENTER",selection==WildMove::Burst?"Burst uses both charges":
-                 foe_.charge==2?"Strike   3 Burst is ready":"Strike adds a Burst charge",gold);
+            std::snprintf(line,sizeof(line),"%s   Catch at %d HP or less",actions[int(selection)],maxHP(foe.level)/3);
+        return {"ENTER",line,gold};
     }
+    return {"ENTER",selection==WildMove::Burst?"Burst uses both charges":
+            foe.charge==2?"Strike   3 Burst is ready":"Strike adds a Burst charge",gold};
 }
 
 void Game::draw(Canvas& c) const {

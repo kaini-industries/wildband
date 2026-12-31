@@ -47,15 +47,17 @@ function buildSite() {
     '<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">',
     '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
   ];
-  // A truncated page can still launch the game. Start offline setup as
-  // soon as the footer exists, before any of the game scripts can run.
+  // Start recovery before the large stylesheet, so even a first response
+  // ending in the middle of the page can install a complete offline copy.
   // Keep serving install.js for returning clients with the previous HTML.
   const installer = assets['install.js'].toString();
-  const actions = html.indexOf('id="webActions"'), footer = html.indexOf('</footer>');
-  if (actions < 0 || footer < actions || footer >= html.indexOf('<script') || /<\/script/i.test(installer))
+  const loading = 'Starting the game…';
+  if (!html.includes('<style>') || !html.includes(loading) ||
+      !html.includes('id="webActions"') || /<\/script/i.test(installer))
     throw Error('Cannot embed offline installer');
-  assets['index.html'] = html.replace('</head>', () => tags.join('\n') + '\n</head>')
-    .replace('</footer>', () => '</footer>\n<script>\n' + installer + '\n</script>');
+  assets['index.html'] = html
+    .replace(loading, loading + ' If the game doesn’t start, reload online.')
+    .replace('<style>', () => tags.join('\n') + '\n<script>\n' + installer + '\n</script>\n<style>');
   const worker = assets['sw.js'].toString();
   const key = digest(assets);
   // Pin both initial installation and later cache repairs to this exact build.

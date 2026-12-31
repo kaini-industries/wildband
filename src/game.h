@@ -63,11 +63,16 @@ public:
     WriteSave pendingSave() const { return keepTrip() ? write_ : WriteSave::Saved; }
     bool reloadJourney();
     const char* browserStatus() const;
+    bool showingNotice() const { return page_ == Page::World && notice_; }
     const char* browserRestriction(int choice) const;
+    const char* browserTrailAction() const;
     bool assisting() const { return assist_; }
 #endif
 
 private:
+#if defined(__EMSCRIPTEN__)
+    const char* browserPageStatus() const;
+#endif
     void handleKey(uint8_t key, bool held);
     Device& device_;
     Link link_;
@@ -99,6 +104,7 @@ private:
     // Partial means this exact journey was verified in one copy.
     bool keepTrip() const { return dirty_ || (exitUnsaved_ && write_ != WriteSave::Partial); }
     const char* saveMessage() const;
+    const char* trailSaveNotice() const;
     bool storeTrip(WriteSave replace = WriteSave::Saved);
     void manualSave(bool leave);
     void saveWarning(bool confirm);
@@ -121,6 +127,7 @@ private:
     int destination() const;
     const char* goal() const;
     const char* interact() const;
+    const char* worldAction() const;
     bool visit();
     void challenge();
     void settleStory();
