@@ -4,11 +4,11 @@ Wildband is a creature-catching RPG for the **M5Stack Cardputer ADV** and **web 
 
 The relay tower has gone quiet. Catch a partner, win back eight lost signals and challenge Dawn to put **The Dawn Chorus** back on the air.
 
-[![Play now](web/play-now.svg)](https://github.com/kaini-industries/wildband/raw/refs/heads/main/dist/Play-Wildband.html)
+[![Play now](web/play-now.svg)](https://wildband.vercel.app/)
 
-Open the downloaded **Play-Wildband.html** to start. The entire game fits in this one file. For the handheld, copy the [M5Launcher firmware](dist/Wildband-0.3.3-M5Launcher.bin) to microSD and follow the [installation steps](#installation).
+Play at [wildband.vercel.app](https://wildband.vercel.app/) or [download the offline game](https://github.com/kaini-industries/wildband/raw/refs/heads/main/dist/Play-Wildband.html). To bring an existing adventure to the live site, [export and import your save](#move-a-browser-save).
 
-[Controls](#controls) · [Move a browser save](#move-a-browser-save) · [Deploy to Vercel](#deploy-to-vercel) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
+[Controls](#controls) · [Move a browser save](#move-a-browser-save) · [M5Launcher firmware](dist/Wildband-0.3.3-M5Launcher.bin) · [Deploy to Vercel](#deploy-to-vercel) · [Build and verify](#build-and-verify) · [Playtest guide](PLAYTEST.md)
 
 ![Ember Meadow, a guaranteed catch, the campaign map, a trainer challenge, a signal box and a duel](dist/preview.png)
 
@@ -16,7 +16,7 @@ Open the downloaded **Play-Wildband.html** to start. The entire game fits in thi
 
 ## Quickstart · Win your first signal
 
-Open [Play-Wildband.html](dist/Play-Wildband.html) in a browser or [install the game on a Cardputer ADV](#installation). **Numbers highlight. Enter confirms.** On a touchscreen, tap the keypad buttons. Wait for each move to finish before picking the next one.
+[Play in your browser](https://wildband.vercel.app/) or [install the game on a Cardputer ADV](#installation). **Numbers highlight. Enter confirms.** On a touchscreen, tap the keypad buttons. Wait for each move to finish before picking the next one.
 
 1. Choose **1 New story**, then **4 Bramble**. Any starter works, but Bramble has a knack for this first catch.
 2. Tap **D** twice (→ →). Sunchime pops out of the grass. Pick **1 Strike** three times to leave it at 5 of 20 HP.
@@ -62,7 +62,7 @@ Your v1 or v2 adventure keeps its location, team, levels and XP. The new campaig
 
 ## Installation
 
-**On a computer or phone**, open the hosted game or download [Play-Wildband.html](dist/Play-Wildband.html) and open it in a browser with JavaScript and WebAssembly enabled. On GitHub file pages, use **Download raw file**. Tap the fullscreen icon to enlarge the console. Turn a phone sideways to put the keypad beside the screen.
+**On a computer or phone**, open [Wildband](https://wildband.vercel.app/) or download [Play-Wildband.html](dist/Play-Wildband.html) and open it in a browser with JavaScript and WebAssembly enabled. On GitHub file pages, use **Download raw file**. Tap the fullscreen icon to enlarge the console. Turn a phone sideways to put the keypad beside the screen.
 
 **Offline play** works immediately with the downloaded HTML. For the hosted edition, open the site online once to let the browser cache the game. Choose **Install** when offered or use your browser’s **Add to Home Screen** option. Test an offline reload before leaving coverage. Clearing the site’s data can remove both the offline app files and your saves.
 
@@ -184,10 +184,9 @@ The game uses the Chess project's ESP-NOW transport and adapts its session authe
 
 The site uses the checked-in [browser game](dist/Play-Wildband.html). The [Vercel configuration](vercel.json) runs `node tools/site.cjs` and publishes only `public/`. The build needs no package install, API keys, database or firmware SDK.
 
-1. In [Vercel](https://vercel.com/new), import the existing `kaini-industries/wildband` GitHub repository. Use the repository root and the **Other** framework preset. Keep the build and output settings from `vercel.json`.
-2. Choose **Deploy** and confirm that `main` is the production branch. Vercel can [deploy each push automatically](https://vercel.com/docs/git). Give the app its own stable HTTPS origin at `/`. The offline worker uses the root scope.
-3. Open the production URL. Start an adventure, save on the trail, then reload and choose **Continue**. Test an offline reload and a save transfer. Keep the production domain stable so returning players can find their saves.
-4. Once the public URL is confirmed, point the **Play now** button above at that URL. Keep the HTML link for offline downloads.
+The [live game](https://wildband.vercel.app/) is connected to `main` through [Vercel’s Git integration](https://vercel.com/docs/git). For a separate deployment, import your fork into [Vercel](https://vercel.com/new), use the repository root and the **Other** framework preset, and keep the settings from `vercel.json`. Give the game its own stable HTTPS address at `/` so the offline worker and returning players’ saves stay on the same site.
+
+After deploying, start an adventure, save on the trail, then reload and choose **Continue**. Test an offline reload and a save transfer.
 
 To preview the same site locally, run these commands from the repository root and open [localhost on port 8080](http://localhost:8080/).
 
